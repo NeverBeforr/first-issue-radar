@@ -20,6 +20,9 @@ test('Pages always requests a single fixed public URL and returns a safe error o
   const [url, options] = fetch.mock.calls[0].arguments
   assert.equal(url, 'https://raw.githubusercontent.com/NeverBeforr/pulse/pulse-data/snapshot.json')
   assert.equal(options.headers, undefined)
+  assert.equal(options.redirect, 'manual')
+  fetch.mock.mockImplementation(async () => new Response(null, {status:302, headers:{Location:'https://example.invalid/'}}))
+  assert.equal((await onRequestGet()).status, 503)
   fetch.mock.mockImplementation(async () => new Response('unavailable', {status: 404}))
   assert.equal((await onRequestGet()).status, 503)
 })

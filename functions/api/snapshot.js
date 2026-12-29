@@ -5,7 +5,8 @@ export async function onRequestGet() {
   try {
     const upstream = await fetch(source, {
       cf: { cacheTtl: 0 },
-      redirect: 'error',
+      // workerd accepts manual in this compatibility version. The non-2xx guard rejects redirects.
+      redirect: 'manual',
       signal: AbortSignal.timeout(6000)
     })
     if (!upstream.ok) throw new Error('Unavailable')
