@@ -1,0 +1,63 @@
+name: Refresh public snapshot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 0 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: daily-data
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.repository == 'NeverBeforr/pulse' && github.ref == 'refs/heads/main' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Restore last validated public batch
+        run: |
+          git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/pulse-data
+          git show FETCH_HEAD:snapshot.json > previous.json
+          python scripts/snapshot.py restore previous.json
+      - name: Refresh from public repositories
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -m collector
+      - name: Check coverage and public fields
+        run: python scripts/snapshot.py pack snapshot.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: checked-snapshot
+          path: snapshot.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: pulse-data
+      - uses: actions/download-artifact@v4
+        with:
+          name: checked-snapshot
+      - name: Update only the public data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- snapshot.json
+          git commit -m "Refresh public issues $(date -u +%F)"
+          git push origin HEAD:refs/heads/pulse-data

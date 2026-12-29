@@ -1,0 +1,34 @@
+{
+  "repositories": {
+    "nextcloud/server": "Web 开发",
+    "internetarchive/openlibrary": "Web 开发",
+    "WeblateOrg/weblate": "Web 开发",
+    "nextcloud/android": "开发工具",
+    "symfony/symfony": "Web 开发",
+    "lingdojo/kana-dojo": "Web 开发",
+    "arc53/DocsGPT": "AI 与数据",
+    "pytorch/pytorch": "AI 与数据",
+    "keras-team/keras": "AI 与数据",
+    "dask/dask": "AI 与数据",
+    "scikit-learn/scikit-learn": "AI 与数据",
+    "OpenRefine/OpenRefine": "AI 与数据",
+    "jupyterlab/jupyterlab": "AI 与数据",
+    "PyCalendar/icalendar": "Python 工具",
+    "ipython/ipython": "Python 工具",
+    "astral-sh/uv": "Python 工具",
+    "coder/coder": "开发工具",
+    "uutils/coreutils": "开发工具",
+    "rust-lang/rust-analyzer": "开发工具",
+    "ansible/awx": "基础设施",
+    "aws/aws-cdk": "基础设施"
+  },
+  "detail_overrides": {"nextcloud/server": 20},
+  "days_active": 90,
+  "detail_limit": 10,
+  "pages_per_label": 4,
+  "labels": [
+    "good first issue", "good-first-issue", "beginner",
+    "beginner-friendly", "easy", "first-timers-only",
+    "starter", "help wanted", "low-hanging-fruit"
+  ]
+}

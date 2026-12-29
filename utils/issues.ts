@@ -1,0 +1,172 @@
+export const labels = {
+  recommended: '推荐参与', confirm: '建议确认', taken: '有人参与', excluded: '暂不推荐'
+} as const
+export type Status = keyof typeof labels
+export type Check = {
+  key: 'assignee' | 'comments' | 'pr'
+  state: 'clear' | 'found' | 'unknown'
+  detail: string
+  url?: string | null
+}
+export type Issue = {
+  id: string; repo_id: string; number: number; title: string; excerpt: string; url: string
+  labels: string[]; kind: string; difficulty: string; difficulty_reason: string
+  status: Status; reason: string; checks: Check[]
+  created_at: string; updated_at: string; checked_at: string | null; comments_count: number; complete: boolean
+  stale_source?: boolean; has_repro?: boolean
+}
+export type Repository = {
+  id: string; full_name: string; language: string; description: string; stars: number
+  url: string; contributing_url: string | null; pushed_at: string; area: string
+  last_maintained_at?: string | null; maintenance_url?: string | null; refresh_status?: 'ok' | 'stale'
+}
+export type Metadata = {
+  batch_id: string; generated_at: string; last_success_at: string; ttl_hours: number
+  candidate_count: number; issue_count: number; checked_count: number; truncated_labels: string[]
+  partial?: boolean; failed_repos?: number; skipped_repos?: number; stale_repos?: number
+  repository_count?: number; configured_repos?: number; successful_repos?: number
+}
+type Batch<T> = { batch_id: string; items: T[] }
+
+export function githubUrl(url: string) {
+  try {
+    const u = new URL(url)
+    return u.origin === 'https://github.com' && !u.username && !u.password
+  } catch { return false }
+}
+
+export const issueName = (repo: Repository, issue: Issue) => repo.full_name + '#' + issue.number
+export const validRepo = (name: string) => /^[a-z0-9-]+\/[\w.-]+$/i.test(name) && !/\/\.{1,2}$/.test(name)
+
+// Static files can land in different browser or proxy caches during deployment.
+export function validateSnapshot(meta: Metadata, repos: Batch<Repository>, issues: Batch<Issue>) {
+  const repoMap = new Map(repos.items.map(r => [r.id, r]))
+  if (!meta.batch_id || [repos, issues].some(x => x.batch_id !== meta.batch_id)
+      || !repoMap.size || repoMap.size !== repos.items.length
+      || (meta.repository_count !== undefined && meta.repository_count !== repoMap.size)
+      || repos.items.some(repo => !repo.id || !validRepo(repo.full_name) || repo.url !== 'https://github.com/' + repo.full_name
+        || (repo.contributing_url && !githubUrl(repo.contributing_url))
+        || (repo.maintenance_url && !githubUrl(repo.maintenance_url)))
+      || !Number.isFinite(Date.parse(meta.generated_at)) || !(meta.ttl_hours > 0)
+      || !Array.isArray(issues.items) || meta.issue_count !== issues.items.length
+      || new Set(issues.items.map(i => i.id)).size !== issues.items.length
+      || new Set(issues.items.map(i => i.url)).size !== issues.items.length
+      || issues.items.some(i => !i.id || !repoMap.has(i.repo_id) || !Object.hasOwn(labels, i.status)
+        || !Number.isSafeInteger(i.number) || i.number <= 0 || i.url !== repoMap.get(i.repo_id)?.url + '/issues/' + i.number
+        || !Array.isArray(i.labels) || !Array.isArray(i.checks)
+        || i.checks.some(check => !['assignee','comments','pr'].includes(check.key)
+          || (check.url && !githubUrl(check.url))))) {
+    throw new Error('Invalid or mixed snapshot')
+  }
+  return { repoMap, repos: repos.items, issues: issues.items, meta }
+}
+
+export async function loadSnapshot() {
+  // A bundled snapshot may contain a repository removed from a newer public batch.
+  // Only local development uses the three files. At the edge fail closed and retry.
+  const local = typeof location === 'undefined' ||
+    ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+  if (!local) {
+    const response = await fetch('/api/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    if (!response.ok) throw new Error('Daily snapshot unavailable')
+    const { metadata, repositories, issues } = await response.json()
+    return validateSnapshot(metadata, repositories, issues)
+  }
+  const read = async (name: string) => {
+    const res = await fetch('/data/' + name + '.json', { cache: 'no-store' })
+    if (!res.ok) throw new Error('Snapshot unavailable')
+    return res.json()
+  }
+  const [meta, repos, issues] = await Promise.all(['metadata', 'repositories', 'issues'].map(read))
+  return validateSnapshot(meta, repos, issues)
+}
+
+export function visibleIssue(item: Issue, now: number, ttlHours: number, repo?: Repository) {
+  const time = Date.parse(item.checked_at || '')
+  const expired = !Number.isFinite(time) || time > now + 60000 || now - time > ttlHours * 3600000
+  const sourceFailed = item.stale_source || repo?.refresh_status === 'stale'
+  const stale = expired || !!sourceFailed
+  const incomplete = !item.complete || ['assignee', 'comments', 'pr'].some(key =>
+    !item.checks.some(c => c.key === key && ['found', 'clear'].includes(c.state)))
+  const downgrade = (stale || incomplete) && item.status === 'recommended'
+  const status: Status = downgrade ? 'confirm' : item.status
+  const warning = sourceFailed ? '仓库更新失败，保留上次核查结果。请到 GitHub 确认。'
+    : expired ? '核查时间已过期或缺失，请到 GitHub 确认最新状态。'
+    : incomplete ? '部分信息未查完，请回到原文确认。' : ''
+  return { ...item, status, stale, warning, reason: downgrade ? warning : item.reason }
+}
+export type VisibleIssue = ReturnType<typeof visibleIssue>
+export type Row = VisibleIssue & { repo: Repository }
+
+export const defaults = {
+  q: '', language: '', area: '', kind: '', difficulty: '', age: '', repo: '',
+  state: 'all', order: 'recommended', view: 'issues', issue: ''
+}
+export type Route = typeof defaults
+export const dimensions = ['language','area','kind','difficulty','age'] as const
+export const states = ['all','recommended','confirm','taken'] as const
+export function parseRoute(search: string): Route {
+  const p = new URLSearchParams(search)
+  const r = { ...defaults }
+  for (const key of Object.keys(r) as (keyof Route)[]) {
+    r[key] = p.get(key)?.slice(0, 500) || defaults[key]
+  }
+  if (!['issues','repos','saved'].includes(r.view)) r.view = 'issues'
+  if (!['created','updated','recommended'].includes(r.order)) r.order = 'recommended'
+  if (!states.some(s => s === r.state)) r.state = 'all'
+  if (!['1','3','7','30'].includes(r.age)) r.age = ''
+  if (!validRepo(r.repo)) r.repo = ''
+  return r
+}
+export function shareable(r: Route) {
+  const p = new URLSearchParams()
+  for (const key of Object.keys(r) as (keyof Route)[]) if (r[key] !== defaults[key]) p.set(key, r[key])
+  return p.toString() ? '?' + p : ''
+}
+
+export function filterIssues(rows: Row[], r: Route, now: number) {
+  const term = r.q.trim().toLowerCase()
+  return rows.filter(i => i.status !== 'excluded'
+    && (!r.repo || r.repo === i.repo.full_name)
+    && (!r.language || r.language === i.repo.language)
+    && (!r.area || r.area === i.repo.area)
+    && (!r.kind || r.kind === i.kind)
+    && (!r.difficulty || r.difficulty === i.difficulty)
+    && (!r.age || now - Date.parse(i.created_at) <= Number(r.age) * 86400000)
+    && (!term || [i.repo.full_name, i.title, '#' + i.number, i.kind, ...i.labels].join(' ').toLowerCase().includes(term)))
+}
+
+function evidenceScore(i: Row) {
+  return Number(i.difficulty === '首次贡献') * 4 + Number(!!i.has_repro) * 2 + Number(i.excerpt.length >= 60)
+}
+
+// Rank inside each repository, then interleave repositories within one status.
+export function sortIssues(rows: Row[], order: string) {
+  const field = order === 'created' ? 'created_at' : 'updated_at'
+  const recent = (a: Row, b: Row) => Date.parse(b[field]) - Date.parse(a[field]) || b.number - a.number
+    || a.repo.full_name.localeCompare(b.repo.full_name)
+  if (order !== 'recommended') return [...rows].sort(recent)
+  const output: Row[] = []
+  for (const status of states.slice(1)) {
+    const counts = new Map<string, number>()
+    const ordered = rows.filter(i => i.status === status)
+      .sort((a, b) => evidenceScore(b) - evidenceScore(a) || recent(a, b))
+      .map(item => {
+        const rank = counts.get(item.repo_id) ?? 0
+        counts.set(item.repo_id, rank + 1)
+        return { rank, item }
+      })
+    output.push(...ordered.sort((a, b) => a.rank - b.rank).map(x => x.item))
+  }
+  return output
+}
+
+export type Saved = { id: string; title: string; url: string; type: 'issue' | 'repo' }
+export function readSaved(input: string | null): Saved[] {
+  try {
+    const data = JSON.parse(input || '[]')
+    return Array.isArray(data) ? data.filter(s => s && typeof s.id === 'string' && typeof s.title === 'string'
+      && ['repo','issue'].includes(s.type) && githubUrl(s.url)
+      && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+(\/issues\/\d+)?$/.test(s.url)) : []
+  } catch { return [] }
+}

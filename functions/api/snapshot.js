@@ -1,0 +1,23 @@
+// Cloudflare Pages only handles the fixed, public data URL. No visitor headers or credentials leave the site.
+const source = 'https://raw.githubusercontent.com/NeverBeforr/pulse/pulse-data/snapshot.json'
+
+export async function onRequestGet() {
+  try {
+    const upstream = await fetch(source, {
+      cf: { cacheTtl: 0 },
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000)
+    })
+    if (!upstream.ok) throw new Error('Unavailable')
+    return new Response(upstream.body, {
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      }
+    })
+  } catch {
+    return Response.json({ error: 'Daily snapshot unavailable' },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } })
+  }
+}
