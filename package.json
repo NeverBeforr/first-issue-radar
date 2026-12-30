@@ -1,5 +1,8 @@
 {
-  "name": "pulse-web",
+  "name": "first-issue-radar",
+  "description": "Find beginner-friendly GitHub issues and check claims and linked pull requests.",
+  "homepage": "https://pulse-oss.pages.dev/",
+  "repository": "github:NeverBeforr/first-issue-radar",
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
@@ -8,6 +11,7 @@
     "node": ">=22.12"
   },
   "scripts": {
+    "release:static": "npm run generate && python scripts/pages.py && python scripts/release.py release",
     "test:browser": "node tests/browser.mjs",
     "preview": "python scripts/preview.py",
     "dev": "nuxt dev",
