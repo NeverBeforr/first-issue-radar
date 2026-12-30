@@ -8,6 +8,8 @@ import {
   applyFilters, defaults, dimensions, filterIssues, isPractice, issueName, labels, loadSnapshot, parseRoute, readSaved, workLabel,
   shareable, sortIssues, states, visibleIssue, type Row, type Route, type Saved, type Repository
 } from './utils/issues'
+import { carryChecks, recheckIssue, type Recheck } from './utils/recheck'
+import { isViewer, recheckPublished } from './utils/issues'
 import { usePulseLocale } from './utils/locale'
 import { productName, repositoryUrl, titles } from './utils/brand'
 
@@ -15,6 +17,10 @@ const { locale, t, text, ago, absolute } = usePulseLocale()
 const route = ref({ ...defaults })
 const snapshot = shallowRef<Awaited<ReturnType<typeof loadSnapshot>>>()
 const loaded = ref(false)
+const rechecks = shallowRef<Record<string, Recheck>>({})
+const pending = new Map<string, AbortController>()
+const excludedPreview = ref('')
+let blockedUntil = 0
 const dark = ref(false)
 const library = ref<Saved[]>([])
 const savedIds = computed(() => new Set(library.value.map(s => s.id)))
@@ -44,7 +50,7 @@ const entries = computed<Row[]>(() => {
   if (!data) return []
   return data.issues.map(item => {
     const repo = data.repoMap.get(item.repo_id)!
-    return { ...visibleIssue(item, now.value, data.meta.ttl_hours, repo), repo }
+    return { ...visibleIssue(rechecks.value[item.id]?.item ?? item, now.value, data.meta.ttl_hours, repo), repo }
   })
 })
 const stats = computed(() => {
@@ -75,6 +81,7 @@ const count = (state: typeof states[number]) => state === 'all' ? filtered.value
 const selected = computed(() => {
   const id = route.value.issue
   if (!id) return undefined
+  if (id === excludedPreview.value) return entries.value.find(i => i.status === 'excluded' && issueName(i.repo, i) === id)
   const matches = shown.value.filter(i => issueName(i.repo, i) === id || String(i.number) === id)
   return matches.length === 1 ? matches[0] : undefined
 })
@@ -123,6 +130,46 @@ function navigate(patch: Partial<Route>, replace = false) {
   if (replace) history.replaceState(history.state, '', target)
   else history.pushState({ ...history.state, pulse: true }, '', target)
   route.value = next
+}
+// Manual checks stay in memory. Do not navigate back to an issue the user left.
+async function recheck(item: Row) {
+  const key = item.id
+  const prior = rechecks.value[key]
+  const start = Date.now()
+  if (pending.has(key) || (prior?.retryAt ?? 0) > start) return
+  function record(result: Recheck) {
+    rechecks.value = { ...rechecks.value, [key]: result }
+  }
+  if (blockedUntil > start) {
+    record({ ...prior, state:'limited', retryAt:blockedUntil })
+    return
+  }
+  const controller = new AbortController()
+  pending.set(key, controller)
+  const timerId = setTimeout(() => controller.abort(), 20000)
+  record({ ...prior, state:'pending', retryAt:undefined })
+  try {
+    const result = isViewer()
+      ? await recheckIssue(item, controller.signal)
+      : await recheckPublished(item, snapshot.value!.meta.batch_id, controller.signal)
+    if (pending.get(key) !== controller) return
+    if (result.state === 'limited') blockedUntil = result.retryAt ?? 0
+    const active = current.value?.id === key && route.value.view === 'issues'
+    record({ ...result, item:result.item ?? prior?.item, at:result.at ?? prior?.at })
+    now.value = Date.now()
+    const status = result.item && visibleIssue(result.item, now.value, snapshot.value!.meta.ttl_hours, item.repo).status
+    if (result.batchChanged) nextPoll = 0
+    if (active && status) {
+      const issue = issueName(item.repo, item)
+      excludedPreview.value = status === 'excluded' ? issue : ''
+      // Keep the checked issue visible when it moves out of the current tab.
+      const state = route.value.state === 'all' || status === 'excluded' ? route.value.state : status
+      navigate({ issue, state }, true)
+    }
+  } finally {
+    clearTimeout(timerId)
+    if (pending.get(key) === controller) pending.delete(key)
+  }
 }
 function changeFilters(patch: Partial<Route>, replace = false) {
   navigate({ ...applyFilters(route.value, patch), issue:'' }, replace)
@@ -175,7 +222,10 @@ function key(e: KeyboardEvent) {
 }
 async function refresh() {
   loaded.value = false
-  try { snapshot.value = await loadSnapshot() }
+  try {
+    snapshot.value = await loadSnapshot()
+    nextPoll = Date.now() + 5*60000
+  }
   catch { snapshot.value = undefined }
   finally {
     now.value = Date.now()
@@ -184,7 +234,31 @@ async function refresh() {
     syncDialog()
   }
 }
-// Re-render only at minute changes or when the earliest check expires.
+// When the scheduled run has had time to finish, pick up newer published
+// batches in visible tabs. No per-issue GitHub calls happen automatically.
+let nextPoll = 0
+let polling = false
+async function syncPublished(stamp: number) {
+  const old = snapshot.value
+  const hour = 3600000
+  const scheduled = Math.floor((stamp - 20*60000) / hour) * hour + 15*60000
+  if (!old || document.hidden || polling || pending.size || stamp < nextPoll ||
+      (nextPoll > 0 && Date.parse(old.meta.generated_at) >= scheduled)) return
+  polling = true
+  nextPoll = stamp + 15*60000
+  try {
+    const fresh = await loadSnapshot()
+    if (pending.size || snapshot.value !== old || fresh.meta.batch_id === old.meta.batch_id ||
+        Date.parse(fresh.meta.generated_at) <= Date.parse(old.meta.generated_at)) return
+    // Never replace fresh metadata with a previous batch's whole row. Keep
+    // only a newer negative check if an in-flight full run missed it.
+    rechecks.value = carryChecks(fresh.issues, rechecks.value)
+    snapshot.value = fresh
+    now.value = Date.now()
+  } catch { /* Keep the last verified batch and its original expiry. */ }
+  finally { polling = false }
+}
+// Re-render only when a timestamp, a cooldown or a recommendation expires.
 const nextExpiry = computed(() => {
   const data = snapshot.value
   if (!data) return Infinity
@@ -195,7 +269,9 @@ const nextExpiry = computed(() => {
 })
 function tick() {
   const stamp = Date.now()
-  if (stamp > nextExpiry.value || Math.abs(stamp - now.value) >= 60000) now.value = stamp
+  const retryDue = Object.values(rechecks.value).some(r => r.retryAt && now.value < r.retryAt && r.retryAt <= stamp)
+  if (retryDue || stamp > nextExpiry.value || Math.abs(stamp - now.value) >= 60000) now.value = stamp
+  if (loaded.value && stamp >= nextPoll) void syncPublished(stamp)
 }
 function resize() { compact.value = window.innerWidth <= 860 }
 function preferences() {
@@ -237,6 +313,8 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   clearInterval(timer)
+  for (const controller of pending.values()) controller.abort()
+  pending.clear()
   window.removeEventListener('keydown',key)
   window.removeEventListener('resize',resize)
   window.removeEventListener('popstate',pop)
@@ -307,7 +385,10 @@ onUnmounted(() => {
             </select><ChevronDown :size="15"/>
           </label>
           <button class="secondary share" data-share @click="share"><Link2 :size="16"/>{{ t('分享','Share') }}</button>
-          <span class="updated" :title="absolute(snapshot.meta.generated_at)"><Clock3 :size="15"/>{{ t('快照更新于 ','Refreshed ') }}{{ ago(snapshot.meta.generated_at, now) }}</span>
+          <span class="updated snapshot-time"><Clock3 :size="16" aria-hidden="true"/><span>
+            <time data-snapshot-time :datetime="snapshot.meta.generated_at">{{ t('全量刷新于 ','Snapshot · ') }}{{ absolute(snapshot.meta.generated_at) }}</time>
+            <small>{{ t('计划每小时第 15 分钟更新','Scheduled at 15 minutes past each hour') }}</small>
+          </span></span>
         </section>
         <p v-if="shareMessage" class="share-note" role="status">{{ shareMessage }}</p>
         <div class="practice-bar">
@@ -343,16 +424,16 @@ onUnmounted(() => {
               </button>
               <button class="secondary" @click="changeFilters(defaults)">{{ t('重置条件','Reset search') }}</button>
             </div>
-            <TaskList v-else :items="shown" :current-id="current?.id" :now="now" :saved="savedIds" @select="openIssue" @save="saveIssue"/>
+            <TaskList v-else :rechecks="rechecks" :items="shown" :current-id="current?.id" :now="now" :saved="savedIds" @select="openIssue" @save="saveIssue"/>
           </section>
           <aside ref="preview" class="preview" :aria-label="t('任务详情','Issue details')">
-            <IssueDetail v-if="current" :key="current.id" :item="current" :saved="savedIds.has(current.id)" @save="saveIssue(current)" />
+            <IssueDetail v-if="current" :key="current.id" :item="current" :now="now" :recheck="rechecks[current.id]" @recheck="recheck(current)" :saved="savedIds.has(current.id)" @save="saveIssue(current)" />
             <div v-else class="notice"><CircleDot :size="25"/>{{ t('请从列表选择任务查看详情','Select a task to see details') }}</div>
           </aside>
         </div>
         <dialog ref="mobileDetail" class="mobile-detail" :aria-label="t('任务详情','Issue details')" @cancel.prevent="closeIssue">
           <div class="dialog-top">{{ t('任务详情','Issue details') }}<button :aria-label="t('关闭任务详情','Close issue details')" @click="closeIssue"><X :size="20"/></button></div>
-          <IssueDetail v-if="compact && selected" :key="selected.id" :item="selected" :saved="savedIds.has(selected.id)" @save="saveIssue(selected)" />
+          <IssueDetail v-if="compact && selected" :key="selected.id" :item="selected" :now="now" :recheck="rechecks[selected.id]" @recheck="recheck(selected)" :saved="savedIds.has(selected.id)" @save="saveIssue(selected)" />
         </dialog>
         <FilterPanel ref="filterPanel" :route="route" :repos="repos" @apply="changeFilters" />
       </template>

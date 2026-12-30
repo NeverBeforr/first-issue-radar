@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { ChevronDown, Layers, MessageSquare, ExternalLink } from 'lucide-vue-next'
+import { ChevronDown, Layers, MessageSquare, ExternalLink, ShieldCheck } from 'lucide-vue-next'
 import { isPractice, mentionedFile, issueGroups, workLabel, type Row } from '~/utils/issues'
 import { usePulseLocale } from '~/utils/locale'
-const props = defineProps<{ items: Row[], currentId?: string, now: number, saved: Set<string> }>()
+const props = defineProps<{
+  items: Row[], currentId?: string, now: number, saved: Set<string>
+  rechecks?: Record<string, { state: string, at?: string }>
+}>()
 defineEmits<{ select: [row: Row], save: [row: Row] }>()
 const { text, t, ago, absolute } = usePulseLocale()
 const grouped = computed(() => issueGroups(props.items))
@@ -20,13 +23,14 @@ const rows = computed(() => {
   const { groups, membership } = grouped.value
   return props.items.flatMap(item => {
     const key = membership.get(item.id)
-    if (!key) return [{ item, toggle: '', size: 1 }]
+    const recheckedAt = props.rechecks?.[item.id]?.at
+    if (!key) return [{ item, recheckedAt, toggle: '', size: 1 }]
     const members = groups.get(key)!
     const open = expanded.value.has(key)
     // Keep the selected task in view if its group is manually collapsed.
     const leader = !open && key === hiddenGroup.value ? props.currentId : members[0]!.id
     if (!open && item.id !== leader) return []
-    return [{ item, toggle: item.id === leader ? key : '', size: members.length }]
+    return [{ item, recheckedAt, toggle: item.id === leader ? key : '', size: members.length }]
   })
 })
 const allOpen = computed(() => rows.value.length === props.items.length)
@@ -44,7 +48,7 @@ function toggleAll() {
     <button data-expand-all :aria-expanded="allOpen" @click="toggleAll">{{ allOpen ? t('折叠同类','Fold similar') : t('全部展开','Expand all') }}</button>
   </div>
   <ul class="items">
-    <li v-for="{item, toggle, size} in rows" :key="item.id" :class="{ chosen: currentId === item.id }">
+    <li v-for="{item, recheckedAt, toggle, size} in rows" :key="item.id" :class="{ chosen: currentId === item.id }">
       <div class="entry-top">
         <a class="task-source" target="_blank" rel="noopener noreferrer" :href="item.repo.url">{{ item.repo.full_name }}</a>
         <a class="num mono" target="_blank" rel="noopener noreferrer" :href="item.url">#{{ item.number }} <ExternalLink :size="12"/></a>
@@ -67,7 +71,15 @@ function toggleAll() {
           </span>
           <span v-else-if="item.status === 'recommended' && item.has_repro">{{ t('原文包含复现或测试线索','Reproduction or test details in the issue') }}</span>
           <span v-else>{{ text(item.reason) }}</span>
-          <time :datetime="item.updated_at" :title="absolute(item.updated_at)">{{ t('更新 ','Updated ') }}{{ ago(item.updated_at,now) }}</time>
+          <span class="entry-times">
+            <time :datetime="item.updated_at" :title="absolute(item.updated_at)">{{ t('更新 ','Updated ') }}{{ ago(item.updated_at,now) }}</time>
+            <time v-if="item.checked_at" data-check-time :datetime="item.checked_at" :title="absolute(item.checked_at)">
+              <ShieldCheck aria-hidden="true" :size="13" />
+              {{ t('核查 ','Checked ') }}{{ ago(item.checked_at,now) }}
+            </time>
+            <span v-else data-check-time>{{ t('尚未核实','Not verified') }}</span>
+            <time v-if="recheckedAt" data-rechecked-at :datetime="recheckedAt" :title="absolute(recheckedAt)">{{ t('复查 ','Rechecked ') }}{{ ago(recheckedAt,now) }}</time>
+          </span>
         </span>
       </button>
       <button v-if="toggle" data-group-toggle :aria-expanded="expanded.has(toggle)" @click="toggleGroup(toggle)">

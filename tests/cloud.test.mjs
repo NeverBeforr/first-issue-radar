@@ -2,7 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { onRequestGet } from '../functions/api/snapshot.js'
 import { onRequestGet as current } from '../functions/api/v2/snapshot.js'
-import { loadSnapshot } from '../utils/issues.ts'
+import { onRequestGet as live } from '../functions/api/v2/recheck.js'
+import { loadSnapshot, recheckPublished } from '../utils/issues.ts'
 
 const sample = {
   metadata: { batch_id: 'a', generated_at: '2026-12-29T15:00:00Z', ttl_hours: 36, issue_count: 1 },
@@ -66,4 +67,76 @@ test('A → B → 503: never resurrect a removed repository from static deployme
   response = {...sample, metadata:latest.metadata}
   await assert.rejects(loadSnapshot())
   assert.deepEqual(calls, Array(3).fill('/api/v2/snapshot'))
+})
+
+function liveRequest(query) {
+  return {request:new Request('https://example.pages.dev/api/v2/recheck?' + query,
+    {headers:{ cookie:'private-data', authorization:'visitor-data' }}), waitUntil:p=>p}
+}
+
+test('The edge only looks up stable IDs in the current batch and ignores visitor headers', async t => {
+  const data = structuredClone(sample)
+  const repo = data.repositories.items[0]
+  const item = data.issues.items[0]
+  Object.assign(item, {updated_at:'2026-12-10T00:00:00Z', comments_count:0, complete:true, reason:'ok',
+    checks:['assignee','comments','pr'].map(key=>({key,state:'clear',detail:'ok'}))})
+  const calls = []
+  const path = 'https://api.github.com/repos/demo/tool/issues/3'
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    calls.push([url,options])
+    if (url.startsWith('https://raw.githubusercontent.com/')) return Response.json(data)
+    if (url === path) return Response.json({node_id:'i', html_url:item.url, number:3, state:'open',
+      url:path, updated_at:'2026-12-10T01:00:00Z', comments:1, locked:false, assignees:[]})
+    if (url === path + '/timeline?per_page=100') return Response.json([{event:'commented', id:8, body:'Please assign it to me, private-note.',
+      user:{type:'User', login:'private-name'}, author_association:'NONE', created_at:'2026-12-10T01:00:00Z', html_url:item.url+'#issuecomment-8'}])
+    if (url === 'https://api.github.com/repos/demo/tool/pulls?state=open&sort=updated&direction=desc&per_page=100') return Response.json([])
+    throw new Error('Unexpected request')
+  })
+  for (const bad of ['id=https://example.org', 'id=i&id=j', 'id=i&repo=demo/tool', 'id=']) {
+    assert.equal((await live(liveRequest(bad))).status,400)
+  }
+  assert.equal(calls.length,0)
+  assert.equal((await live(liveRequest('id=missing'))).status,404)
+  assert.equal(calls.length,1)
+  const response = await live(liveRequest('id=i'))
+  assert.equal(response.status,200)
+  assert.equal(response.headers.get('cache-control'),'no-store')
+  const result = await response.json()
+  assert.equal(result.batch,'a')
+  assert.equal(result.item.status,'confirm')
+  assert.equal(result.item.events[0].type,'claim')
+  assert.equal(calls.length,5)
+  assert.doesNotMatch(JSON.stringify([result,calls]), /visitor-data|private-/)
+  assert.ok(calls.every(([,o])=>o.redirect==='manual'))
+  assert.equal(result.item.title,undefined)
+  assert.equal(result.item.repo,undefined)
+  assert.equal(repo.url,'https://github.com/demo/tool')
+  data.metadata.batch_id='other'
+  assert.equal((await live(liveRequest('id=i'))).status,503)
+  assert.equal(calls.length,6)
+})
+
+test('The hosted viewer rejects mixed batches, cross-issue updates and invalid links', async t => {
+  const row = { ...sample.issues.items[0], complete:true, comments_count:0, updated_at:'2026-12-01', reason:'ok',
+    checks:['assignee','comments','pr'].map(key=>({key,state:'clear',detail:'ok'})), events:[] }
+  const controller = new AbortController()
+  let body = { batch:'a', state:'success', at:new Date().toISOString(), item:row }
+  let status = 200
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url,'/api/v2/recheck?id=i')
+    return Response.json(body,{status})
+  })
+  const check = (r=row) => recheckPublished(r,'a',controller.signal)
+  assert.equal((await check()).item.status,'recommended')
+  assert.equal((await check({...row,status:'taken'})).item.status,'confirm')
+  for (const patch of [{id:'other'}, {updated_at:'2024-01-01'}, {events:[{type:'claim',at:'2026-12-30T00:00:00Z',url:'https://evil.invalid'}]}]) {
+    body.item = {...row,...patch}
+    assert.equal((await check()).state,'error')
+  }
+  body.item=row
+  body.batch='b'
+  assert.equal((await check()).batchChanged,true)
+  status=429
+  body={state:'limited'}
+  assert.equal((await check()).state,'limited')
 })

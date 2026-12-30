@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, readFileSync } from 'node:fs'
 
 const url = 'http://127.0.0.1:4184/'
-const dir = '.local/v02-release'
+const dir = '.local/hourly-v021'
 mkdirSync(dir, { recursive: true })
 const data = file => JSON.parse(readFileSync('.output/public/data/' + file + '.json', 'utf8'))
 const { items } = data('issues')
@@ -15,8 +15,17 @@ const keyOf = item => nameOf(item) + '#' + item.number
 const repo = repos.find(r => r.contributing_url && r.issue_count) ?? repos[0]
 const errors = []
 const b = await chromium.launch()
-const context = await b.newContext({ viewport: { width: 1440, height: 1080 } })
-context.setDefaultTimeout(6000)
+async function localContext() {
+  const ctx = await b.newContext({ viewport: { width: 1440, height: 1080 }, serviceWorkers: 'block' })
+  ctx.setDefaultTimeout(6000)
+  // Explicit page mocks and the navigation capture below take precedence.
+  await ctx.route(u => u.origin !== new URL(url).origin, route => {
+    errors.push('Unexpected external request to ' + new URL(route.request().url()).origin)
+    return route.abort()
+  })
+  return ctx
+}
+const context = await localContext()
 let clicked
 await context.route('https://github.com/**', route => {
   clicked = route.request().url()
@@ -223,6 +232,140 @@ try {
   await stale.locator('.entry').first().waitFor()
   assert.deepEqual(errors, [])
   console.log('Expiry, mixed-batch refusal, reload recovery: passed')
+  await checkRecheck(selected)
+  // A newer scheduled batch can arrive while a tab stays open. It must be
+  // picked up without a reload, retaining the active language and filters.
+  const polling = await context.newPage()
+  polling.on('pageerror', err => errors.push(err.message))
+  await polling.clock.install({ time: new Date(meta.generated_at) })
+  await polling.goto(url + '?practice=1&lang=en')
+  const refreshStamp = polling.locator('[data-snapshot-time]')
+  await refreshStamp.waitFor()
+  const newer = new Date(Date.parse(meta.generated_at) + 65*60000).toISOString()
+  for (const key of ['metadata','repositories','issues']) {
+    const batch = { ...data(key), batch_id:'more-recent' }
+    if (key === 'metadata') batch.generated_at = newer
+    await polling.route('**/data/' + key + '.json', route => route.fulfill({json:batch}))
+  }
+  await polling.clock.fastForward(85*60000)
+  await polling.locator('[data-snapshot-time][datetime="'+newer+'"]').waitFor()
+  assert.equal(await polling.locator('[data-practice]').getAttribute('aria-checked'),'true')
+  assert.equal(await polling.locator('html').getAttribute('lang'),'en')
+  await polling.close()
+  console.log('Open tab picks up a new full batch without losing filters')
+  assert.deepEqual(errors, [])
 } finally {
   await b.close()
+}
+
+async function checkRecheck(selected) {
+  const ctx = await localContext()
+  const candidate = items.find(i => i.status === 'recommended' && !i.comments_count && !i.events?.length)
+  // An older batch can have no unclaimed recommendations. Seed only this context.
+  const item = candidate ?? {
+    ...selected, status: 'recommended', complete: true, stale_source: false, checked_at: meta.generated_at,
+    labels: ['good first issue'], comments_count: 0, events: [],
+    checks: ['assignee', 'comments', 'pr'].map(key => ({ key, state: 'clear', detail: '无' }))
+  }
+  if (!candidate) {
+    const batch = rows => ({ batch_id: meta.batch_id, items: rows })
+    await ctx.route(url + 'data/issues.json', route => route.fulfill({
+      json: batch(items.map(i => i.id === item.id ? item : i))
+    }))
+    await ctx.route(url + 'data/repositories.json', route => route.fulfill({
+      json: batch(repos.map(r => r.id === item.repo_id ? { ...r, refresh_status: 'ok' } : r))
+    }))
+  }
+  const latest = Math.max(...[meta.generated_at, item.updated_at, item.checked_at].map(Date.parse))
+  const updated = new Date(latest + 1000).toISOString()
+  const now = new Date(latest + 2000)
+  await ctx.clock.setFixedTime(now)
+  const repoApi = 'https://api.github.com/repos/' + nameOf(item)
+  const issueApi = repoApi + '/issues/' + item.number
+  const commentUrl = item.url + '#issuecomment-111'
+  const responses = new Map([
+    [issueApi, {
+      number: item.number, node_id: item.id, html_url: item.url, url: issueApi, title: item.title,
+      state: 'open', locked: false, assignees: [], comments: 1, updated_at: updated,
+      labels: item.labels.map(name => ({ name }))
+    }],
+    [issueApi + '/timeline?per_page=100', [{
+      event: 'commented', id: 111, html_url: commentUrl, created_at: updated, updated_at: updated,
+      user: { type: 'User', login: 'sample-contributor' }, author_association: 'NONE',
+      body: 'Could you please assign it to me?'
+    }]],
+    [repoApi + '/pulls?direction=desc&per_page=100&sort=updated&state=open', []]
+  ])
+  const link = url + '?state=recommended&issue=' + encodeURIComponent(keyOf(item))
+  const pending = Promise.withResolvers()
+  async function mockGitHub(page, limited = false) {
+    const calls = []
+    page.on('pageerror', err => errors.push(err.message))
+    await page.route('https://api.github.com/**', async route => {
+      const request = route.request()
+      const target = new URL(request.url())
+      target.searchParams.sort()
+      const sent = await request.allHeaders()
+      assert.equal(request.method(), 'GET')
+      assert.ok(!sent.authorization && !sent.cookie, 'GitHub requests must be anonymous')
+      calls.push(target.href)
+      const headers = { 'access-control-allow-origin': '*' }
+      if (limited) return route.fulfill({
+        status: 429, headers: { ...headers, 'retry-after': '60', 'access-control-expose-headers': 'retry-after' },
+        json: { message: 'API rate limit exceeded' }
+      })
+      if (!responses.has(target.href)) return route.abort()
+      if (target.href === issueApi) await pending.promise
+      return route.fulfill({ headers, json: responses.get(target.href) })
+    })
+    return calls
+  }
+  const desktop = await ctx.newPage()
+  const requests = await mockGitHub(desktop)
+  await desktop.goto(link + '&lang=zh')
+  const preview = desktop.locator('.preview')
+  const row = desktop.locator(`.entry[data-repo="${nameOf(item)}"][data-number="${item.number}"]`)
+  const datetime = locator => locator.getAttribute('datetime')
+  await preview.locator('.status.recommended').waitFor()
+  await row.locator('.status.recommended').waitFor()
+  assert.equal(await datetime(desktop.locator('[data-snapshot-time]')), meta.generated_at)
+  assert.equal(await datetime(preview.locator('[data-check-time]')), item.checked_at)
+  assert.equal(await preview.locator('[data-rechecked-at]').count(), 0)
+  assert.deepEqual(requests, [])
+  const recheck = preview.locator('[data-recheck]')
+  await recheck.click()
+  await preview.locator('[data-recheck-state=pending]').waitFor()
+  assert.equal(await recheck.isDisabled(), true)
+  await recheck.evaluate(button => button.click())
+  pending.resolve()
+  await preview.locator('[data-recheck-state=success]').waitFor()
+  assert.equal(requests[0], issueApi)
+  assert.deepEqual(requests.sort(), [...responses.keys()].sort())
+  assert.equal(await preview.locator('[data-event=claim] a').getAttribute('href'), commentUrl)
+  assert.equal(await datetime(desktop.locator('[data-snapshot-time]')), meta.generated_at)
+  for (const scope of [preview, row]) {
+    await scope.locator('.status.confirm').waitFor()
+    assert.equal(await datetime(scope.locator('[data-check-time]')), item.checked_at)
+    assert.equal(Date.parse(await datetime(scope.locator('[data-rechecked-at]'))), now.getTime())
+  }
+  await row.scrollIntoViewIfNeeded()
+  await desktop.screenshot({ path: dir + '/recheck.png' })
+
+  const mobile = await ctx.newPage()
+  await mobile.setViewportSize({ width: 390, height: 844 })
+  const blocked = await mockGitHub(mobile, true)
+  await mobile.goto(link + '&lang=en')
+  const dialog = mobile.locator('dialog.mobile-detail[open]')
+  const button = dialog.locator('[data-recheck]')
+  await button.click()
+  const limited = dialog.locator('[data-recheck-state=limited]')
+  await limited.waitFor()
+  assert.match(await limited.innerText(), /rate limit/i)
+  assert.deepEqual(blocked, [issueApi])
+  assert.equal(await button.isDisabled(), true)
+  assert.equal(await datetime(dialog.locator('[data-check-time]')), item.checked_at)
+  assert.equal(await dialog.locator('[data-rechecked-at]').count(), 0)
+  assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth), true)
+  await mobile.screenshot({ path: dir + '/recheck-limited-mobile.png' })
+  console.log('Recheck: anonymous claim, snapshot timestamps and mobile 429 passed for ' + keyOf(item))
 }

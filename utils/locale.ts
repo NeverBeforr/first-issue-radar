@@ -13,6 +13,11 @@ const dictionary: Record<string, string> = {
   'PR 引用来源未查完': 'PR references were not fully checked',
   '关联 PR 未查完': 'Linked PRs were not fully checked',
   'PR 时间线未查完': 'The PR timeline was not fully checked',
+  'GitHub 时间线未查完': 'The GitHub timeline was not fully checked',
+  'GitHub 上的任务已变化，请先核对最新讨论': 'This issue has changed on GitHub. Read the latest discussion first.',
+  '发现新的认领留言，请先确认是否仍可参与': 'A new comment mentions a claim. Check whether the issue is still available.',
+  '参与状态已变化，等待下次全量核查': 'Availability has changed. Wait for the next full refresh.',
+  '原任务已不再开放': 'The original issue is no longer open.',
   '仓库尚待分诊或设计确认，请先询问维护者': 'Triage or design approval is pending. Ask a maintainer first.',
   '任务说明不足，请先确认具体改动和验收方式': 'The scope is unclear. Confirm the expected changes and acceptance criteria.',
   '需要特定设备或前置改动，请先核实开发条件': 'Check the required hardware or prerequisite changes before starting.',
@@ -71,14 +76,14 @@ export function usePulseLocale() {
   const text = (value: string) => locale.value === 'en' ? translate(value) : value
   const absolute = (value?: string | null) => value && Number.isFinite(Date.parse(value))
     ? new Date(value).toLocaleString(t('zh-CN', 'en-GB'), { hour12: false }) : t('未核实', 'Not verified')
-  function ago(value: string, now: number) {
+  function ago(value: string, now: number, alwaysRelative = false) {
     const minutes = Math.floor((now - Date.parse(value)) / 60000)
     if (!Number.isFinite(minutes) || minutes < -1) return t('时间未知','Unknown')
     if (minutes < 1) return t('刚刚','just now')
     if (minutes < 60) return minutes + t(' 分钟前','m ago')
     if (minutes < 1440) return Math.floor(minutes / 60) + t(' 小时前','h ago')
     const days = Math.floor(minutes / 1440)
-    return days < 31 ? days + t(' 天前','d ago') : new Date(value).toLocaleDateString(t('zh-CN','en-GB'))
+    return alwaysRelative || days < 31 ? days + t(' 天前','d ago') : new Date(value).toLocaleDateString(t('zh-CN','en-GB'))
   }
   return { locale, t, text, ago, absolute }
 }

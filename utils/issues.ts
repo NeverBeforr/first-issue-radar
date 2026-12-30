@@ -1,3 +1,4 @@
+import type { Recheck } from './recheck'
 export const labels = {
   recommended: '推荐参与', confirm: '建议确认', taken: '有人参与', excluded: '暂不推荐'
 } as const
@@ -93,14 +94,15 @@ export function validateSnapshot(meta: Metadata, repos: Batch<Repository>, issue
   return { repoMap, repos: repos.items, issues: issues.items, meta }
 }
 
+export function isViewer() {
+  return typeof location === 'undefined' || ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
+}
 export async function loadSnapshot() {
   // A bundled snapshot may contain a repository removed from a newer public batch.
   // Only local development uses the three files. At the edge fail closed and retry.
-  const local = typeof location === 'undefined' ||
-    ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
-  if (!local) {
+  if (!isViewer()) {
     const response = await fetch('/api/v2/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
-    if (!response.ok) throw new Error('Daily snapshot unavailable')
+    if (!response.ok) throw new Error('Snapshot unavailable')
     const { metadata, repositories, issues } = await response.json()
     return validateSnapshot(metadata, repositories, issues)
   }
@@ -243,4 +245,42 @@ export function readSaved(input: string | null): Saved[] {
       && ['repo','issue'].includes(s.type) && githubUrl(s.url)
       && /^https:\/\/github\.com\/[\w-]+\/[\w.-]+(\/issues\/\d+)?$/.test(s.url)) : []
   } catch { return [] }
+}
+
+// A recheck is tied to one issue and one batch. Never merge arbitrary fields
+// into a displayed issue or present an older result as a fresh decision.
+export async function recheckPublished(row: Row, batch: string, signal: AbortSignal): Promise<Recheck> {
+  try {
+    const response = await fetch('/api/v2/recheck?id=' + encodeURIComponent(row.id),
+      { signal, cache:'no-store', credentials:'omit', redirect:'error' })
+    if (response.status === 404) return {state:'error', batchChanged:true}
+    if (!response.ok && response.status !== 429) throw new Error('Unavailable')
+    const body = await response.json().catch(() => ({}))
+    const limited = response.status === 429
+    const retryAt = Math.min(Date.now()+3600000,Math.max(Number(body?.retryAt) || 0,Date.now()+30000))
+    if (limited && !body?.item) return { state:'limited', retryAt }
+    const update: Issue = body.item
+    if (body.batch !== batch) return { state:'error', batchChanged:true }
+    if (update?.id !== row.id || !(limited ? body.state === 'limited' : ['success','incomplete'].includes(body.state))
+        || typeof update.reason !== 'string' || !Object.hasOwn(labels,update.status)
+        || !Number.isFinite(Date.parse(update.updated_at)) || Date.parse(update.updated_at) < Date.parse(row.updated_at)
+        || !Number.isSafeInteger(update.comments_count) || update.comments_count < 0
+        || !Array.isArray(update.events) || update.events.length > 8 || update.events.some(e => !validEvent(e,row))
+        || !Array.isArray(update.checks) || update.checks.length !== 3 || update.checks.some(c =>
+          !['assignee','comments','pr'].includes(c.key) || !['clear','found','unknown'].includes(c.state)
+            || typeof c.detail !== 'string' || (c.url && !githubUrl(c.url)))
+        || typeof update.complete !== 'boolean') throw new Error('Invalid result')
+    const {status,reason,updated_at,comments_count,checks,events,complete} = update
+    const item = { ...row, status, reason, updated_at, comments_count, checks, events, complete }
+    if (limited) return { state:'limited', retryAt, item:{...item, complete:false} }
+    if (body.state === 'incomplete') return {state:'incomplete', item:{...item, complete:false}}
+    if (!Number.isFinite(Date.parse(body.at)) || Date.parse(body.at) > Date.now() + 5*60000) throw new Error('Invalid time')
+    // The edge compares against its snapshot. It cannot see an earlier
+    // on-demand result in this tab, and must never re-promote that issue.
+    if (status === 'recommended' && row.status !== 'recommended') {
+      item.status = 'confirm'
+      item.reason = '参与状态已变化，等待下次全量核查'
+    }
+    return {state:'success', at:body.at, retryAt:Date.now()+30000, item}
+  } catch { return { state:'error' } }
 }

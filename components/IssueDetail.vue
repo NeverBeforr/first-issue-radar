@@ -1,11 +1,27 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { ArrowUpRight, BookOpen, Check, CircleHelp, Copy, ExternalLink, GitPullRequest, History, MessageSquareText, UserRound, ShieldCheck, Info } from 'lucide-vue-next'
+import { computed, ref, useId } from 'vue'
+import { ArrowUpRight, BookOpen, Check, CircleHelp, Copy, ExternalLink, GitPullRequest, History, MessageSquareText, RefreshCw, UserRound, ShieldCheck, Info } from 'lucide-vue-next'
 import { usePulseLocale } from '~/utils/locale'
 import { eventLabels, workLabel, type Row } from '~/utils/issues'
-const props = defineProps<{ item: Row, saved: boolean }>()
-defineEmits<{ save: [] }>()
-const { t, text, absolute } = usePulseLocale()
+import type { Recheck } from '~/utils/recheck'
+const props = defineProps<{ item: Row, saved: boolean, now: number, recheck?: Recheck }>()
+defineEmits<{ save: [], recheck: [] }>()
+const { t, text, absolute, ago } = usePulseLocale()
+const noteId = useId()
+const pending = computed(() => props.recheck?.state === 'pending')
+const retryTime = computed(() => {
+  const retryAt = props.recheck?.retryAt
+  return retryAt && retryAt > props.now ? new Date(retryAt).toISOString() : undefined
+})
+const recheckMessage = computed(() => {
+  switch (props.recheck?.state) {
+    case 'pending': return t('正在向 GitHub 核实这条 Issue…','Checking this issue on GitHub…')
+    case 'success': return t('复查完成，仅本页有效。','Rechecked for this page only.')
+    case 'limited': return t('GitHub 已限流，请稍后重试或查看原文。','GitHub rate limit reached. Try again later or view the source.')
+    case 'incomplete': return t('复查未完成，部分信息仍需到 GitHub 确认。','Recheck incomplete. Verify the missing details on GitHub.')
+    case 'error': return t('复查失败，请稍后重试或查看原文。','Recheck failed. Try again later or view the source.')
+  }
+})
 const signal = {
   assignee: { icon: UserRound, label: () => t('负责人','Assignee') },
   comments: { icon: MessageSquareText, label: () => t('认领讨论','Claims') },
@@ -43,6 +59,32 @@ async function copyLink() {
         <SaveButton :saved="saved" @click="$emit('save')"/>
       </div>
       <div aria-live="polite" class="stamp" v-if="copied">{{ copied === 'ok' ? t('原文链接已复制','Source link copied') : t('请手动复制原文链接','Copy the original link manually') }}</div>
+      <div class="check-bar">
+        <div class="check-stamps">
+          <p>
+            <span>{{ t('全量核查','Snapshot check') }} <b v-if="item.checked_at">{{ ago(item.checked_at, now, true) }}</b></span>
+            <time v-if="item.checked_at" data-check-time :datetime="item.checked_at">{{ absolute(item.checked_at) }}</time>
+            <span v-else data-check-time>{{ t('尚未核实','Not verified') }}</span>
+          </p>
+          <p v-if="recheck?.at">
+            <span>{{ t('手动复查','Rechecked') }} <b>{{ ago(recheck.at, now, true) }}</b></span>
+            <time data-rechecked-at :datetime="recheck.at">{{ absolute(recheck.at) }}</time>
+          </p>
+        </div>
+        <button type="button" data-recheck :disabled="pending || !!retryTime" :aria-busy="pending"
+          :aria-describedby="noteId" :title="t('匿名读取 GitHub 公开数据，仅复查这一条 Issue','Check this issue using GitHub’s public API without signing in')"
+          @click="$emit('recheck')">
+          <RefreshCw aria-hidden="true" :class="{ 'animate-spin': pending }" :size="15" />
+          {{ pending ? t('核查中…','Checking…') : t('重新核查','Recheck') }}
+        </button>
+      </div>
+      <div :id="noteId" :data-recheck-state="recheck?.state" role="status" aria-atomic="true" class="check-note"
+        :class="{ warn: recheck && !pending && recheck.state !== 'success' }">
+        <template v-if="recheckMessage">
+          {{ recheckMessage }}
+          <span v-if="retryTime && !pending">{{ t('可重试时间','Retry after') }} <time :datetime="retryTime">{{ absolute(retryTime) }}</time></span>
+        </template>
+      </div>
       <h2><a :href="item.url" target="_blank" rel="noopener noreferrer">{{ item.title }}</a></h2>
       <a class="repo-link source-line" :href="item.repo.url" target="_blank" rel="noopener noreferrer">{{ item.repo.full_name }} <ExternalLink :size="12"/></a>
       <div class="labels flex flex-wrap gap-2">
@@ -58,10 +100,7 @@ async function copyLink() {
       </div>
     </div>
     <section class="signals">
-      <div class="flex items-center flex-wrap justify-between gap-2">
-        <h3><ShieldCheck :size="19" /> {{ t('参与核查','Availability checks') }}</h3>
-        <span class="stamp">{{ t('核查于','Checked') }} {{ absolute(item.checked_at) }}</span>
-      </div>
+      <h3><ShieldCheck :size="19" /> {{ t('参与核查','Availability checks') }}</h3>
       <p class="basis" :class="item.status">{{ text(item.reason) }}</p>
       <p v-if="item.warning && item.warning !== item.reason" class="warn">{{ text(item.warning) }}</p>
       <ul class="checks">
