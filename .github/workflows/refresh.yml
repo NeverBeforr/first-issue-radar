@@ -3,11 +3,12 @@ name: Refresh public snapshot
 on:
   workflow_dispatch:
   schedule:
-    - cron: '0 0 * * *'
+    - cron: '15 * * * *'
 
 permissions:
   contents: read
 concurrency:
+  # Keep the same lock for manual runs and any older refresh still in progress.
   group: daily-data
   cancel-in-progress: false
 
@@ -59,5 +60,5 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -- snapshot.json
-          git commit -m "Refresh public issues $(date -u +%F)"
+          git commit -m "Refresh public issues $(date -u +%FT%H:%MZ)"
           git push origin HEAD:refs/heads/pulse-data
