@@ -99,6 +99,19 @@ class SignalTests(unittest.TestCase):
         self.check("taken", first, owner("I assigned this to @actor-b.", 3),
                    owner("I unassigned @actor-b. Thanks @actor-a.", 4))
 
+    def test_addressed_reply_cannot_be_reassigned_to_a_previous_claimant(self):
+        for response in ("@actor-a,\nI've assigned this to you.", "Thanks @actor-a! It's yours.",
+                         "@actor-a, I've assigned this to you.", "It's yours.\n@actor-a thanks.",
+                         "Thanks @actor-a. Thanks @actor-c. It's yours."):
+            with self.subTest(response=response):
+                first = comment("Please assign me", login="actor-b")
+                history = [first, owner("Assigned to @actor-b."), owner(response, 3)]
+                self.check("taken", *history, owner("I unassigned @actor-b.", 4))
+                self.check("taken", first, owner(response), owner("I unassigned @actor-b.", 3))
+        self.check("recommended", owner("Thanks @actor-a! It's yours."), owner("I unassigned @actor-a.", 3))
+        self.check("recommended", comment("Please assign me"), owner("It's yours."),
+                   owner("I unassigned @actor-a.", 3))
+
     def test_withdrawal_is_specific_to_the_actor(self):
         history = [owner("It's yours @actor-a"), comment("/assign")]
         self.check("taken", *history, comment("Please unassign me", 3, "actor-b"),

@@ -93,6 +93,9 @@ _OFFER = re.compile(r"\bif (?:you|they|anyone)(?:\b|')|如果你|若你")
 def _assignment(text):
     """A question or instruction in a different sentence cannot negate an assignment."""
     targets = []
+    # Salutations often live on a separate line. Never transfer a named reply
+    # to an earlier claimant just because the name was outside this sentence.
+    message_names = set(re.findall(r"(?<!\w)@([\w-]+)", text))
     for sentence in re.split(r"(?<=[.!?。！？])\s*|\n", text):
         match = _CONFIRM.search(sentence)
         if not match or re.search(r"\bto (?:another|a different) (?:issue|task)\b", sentence):
@@ -101,8 +104,8 @@ def _assignment(text):
         if _HESITATION.search(prefix) or re.search("[?？]", sentence) or _OFFER.search(sentence):
             continue
         # Preserve an ambiguous multi-person assignment until the scope is clear.
-        names = re.findall(r"(?<!\w)@([\w-]+)", sentence)
-        targets.append(names[0] if len(names) == 1 else None if not names else "?ambiguous")
+        names = set(re.findall(r"(?<!\w)@([\w-]+)", sentence)) or message_names
+        targets.append(next(iter(names)) if len(names) == 1 else None if not names else "?ambiguous")
     return targets
 
 
@@ -135,6 +138,8 @@ def replay(comments):
                 confirmed[target] = url
                 pending.pop(target, None)
                 active.add(target)
+            if previous in confirmed:
+                previous = None
             signal = "confirmed"
         elif owner and _CONFIRM.search(text) and (re.search("[?？]", text) or _OFFER.search(text)) and not signal:
             signal = "intent"
