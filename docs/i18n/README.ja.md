@@ -1,0 +1,102 @@
+<div align="center">
+
+<a href="https://pulse-oss.pages.dev/?lang=en"><img src="../assets/first-issue-radar.svg" width="100%" alt="First Issue Radar — Good first issues on GitHub"></a>
+
+<p><a href="../../README.md">English</a> &nbsp;·&nbsp; <a href="README.zh-CN.md">简体中文</a> &nbsp;·&nbsp; <strong>日本語</strong></p>
+
+<p><strong>初めてのコントリビューションに向いた GitHub Issue を探して、着手前に担当状況を確認できます。</strong></p>
+
+<p>
+  <a href="https://pulse-oss.pages.dev/?lang=en"><img alt="Live site" src="https://img.shields.io/badge/Explore_issues-5146E5?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white"></a>
+  <a href="https://github.com/NeverBeforr/first-issue-radar/releases/tag/v0.1.0"><img alt="GitHub Release v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-1F2937?style=for-the-badge&amp;logo=github&amp;logoColor=white"></a>
+  <a href="../../LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-147968?style=for-the-badge"></a>
+</p>
+
+<p>
+  <a href="https://pulse-oss.pages.dev/?lang=en&amp;state=recommended">おすすめの Issue</a> &nbsp;·&nbsp;
+  <a href="https://pulse-oss.pages.dev/?lang=en&amp;view=repos">リポジトリ一覧</a> &nbsp;·&nbsp;
+  <a href="https://github.com/NeverBeforr/first-issue-radar/issues/new">プロジェクトを提案</a> &nbsp;·&nbsp;
+  <a href="../../CONTRIBUTING.md">開発に参加</a>
+</p>
+
+</div>
+
+修正のプルリクエストが出た後も、Issue に `good first issue` ラベルが残ることがあります。First Issue Radar では、担当者、最近のコメント、関連する PR を元のタイトルと一緒に確認できます。開発環境を準備する前に、まず状況を確かめてみてください。
+
+[![Issue の一覧と担当者、コメント、関連 PR の確認画面](../assets/issues-en.png)](https://pulse-oss.pages.dev/?lang=en)
+
+<details>
+<summary><strong>その他の画面 · ダークモードのリポジトリ一覧とモバイル版の詳細</strong></summary>
+
+<table>
+<tr>
+<td width="74%" valign="top"><img src="../assets/repositories-en.png" alt="リポジトリの比較"></td>
+<td width="26%" valign="top"><img src="../assets/mobile-en.png" alt="モバイル表示"></td>
+</tr>
+</table>
+
+</details>
+
+## 最初の一件を探す
+
+1. **得意な言語から選ぶ。** [Python](https://pulse-oss.pages.dev/?lang=en&language=Python) や [TypeScript](https://pulse-oss.pages.dev/?lang=en&language=TypeScript) を選び、分野、作業の種類、難易度、作成日、対応状況で絞り込みます。表示言語はリポジトリの主要言語です。実際の作業は翻訳やテスト、設定変更の場合もあります。
+2. **判断の根拠を読む。** カードを開き、担当者、コメント、関連する PR を確認します。Issue の最終更新日時と Radar が確認した時刻は別々に表示されます。
+3. **GitHub で相談する。** 開発環境を用意する前に貢献ガイドと最新のやり取りを読み、必要ならメンテナーに声をかけます。気になる Issue はブラウザに保存でき、絞り込み結果は URL で共有できます。
+
+閲覧にログインや API キーは不要です。サイトの表示言語は英語と簡体字中国語です。ライト・ダーク両テーマに対応し、`/` で検索できます。ブックマークは現在のブラウザにのみ保存されます。
+
+### 表示の見方
+
+| 状態 | 判定の根拠 | 次の行動 |
+| --- | --- | --- |
+| 🟢 Recommended | 初心者向けの根拠があり、直近の確認では着手済みの形跡なし | 貢献ガイドを読む |
+| 🟡 Check first | 作業希望のコメントがある、状況が不明、または情報が古い | 残っている作業を確認する |
+| 🔵 In progress | 担当者、確認済みの作業宣言、または対応中の PR がある | 手伝えることがあるか尋ねる |
+| ⚪ Not recommended | クローズ済み、ロック中など | 通常の候補から除外 |
+
+**緑色の表示でも、未着手とは限りません。** 調査対象は一部の公開 Issue とコメントです。`help wanted` だけでは初心者向けと判断しません。確認から 36 時間を過ぎるとおすすめ表示を取り下げます。[毎日の更新](https://github.com/NeverBeforr/first-issue-radar/actions/workflows/refresh.yml)は日本時間 09:00 の予定ですが、遅れることがあります。画像は撮影時のものです。
+
+## ローカルで試す
+
+[v0.1.0 の ZIP をダウンロード](https://github.com/NeverBeforr/first-issue-radar/releases/download/v0.1.0/first-issue-radar-v0.1.0-static.zip) · [SHA-256](https://github.com/NeverBeforr/first-issue-radar/releases/download/v0.1.0/first-issue-radar-v0.1.0-static.zip.sha256)
+
+展開後に `first-issue-radar` ディレクトリで Python 3.12 以上を使って `python start.py` を実行し、[127.0.0.1:4185](http://127.0.0.1:4185/) を開きます。ビルド済みの画面を同梱しているため Node.js や GitHub アカウントは不要です。最新の公開データの取得にはインターネット接続が必要です。
+
+<details>
+<summary><strong>ソースからビルドする場合</strong></summary>
+
+Node.js 22.12 以上、npm、Python 3.12 以上、Git を用意し、Bash または PowerShell 7.4 以上で実行してください。
+
+```sh
+git clone https://github.com/NeverBeforr/first-issue-radar.git
+cd first-issue-radar
+npm ci --ignore-scripts --no-audit --no-fund
+git fetch origin pulse-data
+git show FETCH_HEAD:snapshot.json > snapshot.json
+python scripts/snapshot.py restore snapshot.json
+npm run generate
+npm run preview
+```
+
+[127.0.0.1:4184](http://127.0.0.1:4184/) で確認できます。復元時には空のデータディレクトリが必要です。自分で収集する場合は GitHub CLI にログインし、`python -m collector` を実行して再ビルドします。SQLite はローカルに保存され、[データブランチ](https://github.com/NeverBeforr/first-issue-radar/tree/pulse-data)に公開されるのは検証済みの項目のみです。
+
+```sh
+python -m unittest discover -s tests -v
+npm test
+npm run typecheck
+```
+
+プレビューの起動中に別の端末で `npx playwright install chromium` と `npm run test:browser` を実行します。配布用 ZIP とチェックサムは `npm run release:static` で生成できます。
+
+</details>
+
+## データの流れ
+
+[リポジトリ一覧](../../config/source.json) → [収集](../../collector/) → [対応状況の判定](../../collector/rules.py) → [スナップショットの検証](../../scripts/snapshot.py) → [Cloudflare Pages](https://pulse-oss.pages.dev/?lang=en)
+
+- [収集の条件と上限](../../config/README.md) · [運用ガイド（中国語）](../operations.md)
+- [誤判定の報告](https://github.com/NeverBeforr/first-issue-radar/issues/new)には、公開 Issue と根拠となるコメントや PR のリンクを添えてください。
+
+## 謝辞
+
+[DeepSource の Good First Issue](https://github.com/DeepSourceCorp/good-first-issue/tree/b401201fd9fb9805895f98daf134c4ca4327abe8) のリポジトリ一覧、ラベル、カードをもとに、独立して開発しています。[MIT ライセンス](../../LICENSE)に従い、原著作者の表示を保持しています。外部プロジェクトと Issue の抜粋の権利は各著作者に帰属します。

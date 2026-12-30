@@ -9,7 +9,7 @@
 
 ## 网站与刷新
 
-前端为 Nuxt 静态构建，访客无需 GitHub 或 Cloudflare 账号。Cloudflare Pages 仅将 `/api/snapshot` 交给 [Pages Function](../functions/api/snapshot.js)。它从固定的公开地址读取单个 JSON，不透传请求头、不处理访客输入。部署包排除历史 data 目录，其余请求直接读取静态文件。站点运行在 pages.dev 子域名，本地预览直接使用三份静态文件。数据分支更新可能受上游和边缘缓存影响，核验时比较批次号。
+前端为 Nuxt 静态构建，访客无需 GitHub 或 Cloudflare 账号。Cloudflare Pages 仅将 `/api/snapshot` 交给 [Pages Function](../functions/api/snapshot.js)。它从固定的公开地址读取单个 JSON，不透传请求头、不处理访客输入。部署包排除历史 data 目录，其余请求直接读取静态文件。原站地址 [pulse-oss.pages.dev](https://pulse-oss.pages.dev/) 保持不变，本地预览直接使用三份静态文件。数据分支更新可能受上游和边缘缓存影响，核验时比较批次号。
 
 GitHub Actions [刷新流程](../.github/workflows/refresh.yml) 每天 UTC 00:00（北京时间 08:00）计划执行，也可手动触发。实际时间受 GitHub 调度和限流影响。采集使用平台内置的只读令牌。单独的写入任务只把校验后的快照提交到数据分支，不接收 PR 输入。工作流无需 Cloudflare 密钥，访客端无需 GitHub 密钥。GitHub 对长期无活动的公共仓库可能暂停定时任务。
 
@@ -24,7 +24,11 @@ python scripts/pages.py
 wrangler pages deploy .output/pages --project-name <你的项目名> --branch main
 ```
 
-使用 Wrangler 4 和兼容的 Node 版本，在项目根目录部署，以便打包 functions 目录。每次更改界面或函数需重新部署。常规每日采集无需重新部署网页。仅上传构建目录和 Pages 函数，保持 `_routes.json` 中的固定路径，避免静态资源消耗函数请求。注意账户免费额度，未配置付费扩容。
+使用 Wrangler 4 和兼容的 Node 版本，在项目根目录部署，以便打包 functions 目录。每次更改界面或函数需重新部署。常规每日采集无需重新部署网页。仅上传 `.output/pages` 和 Pages 函数，保持 `_routes.json` 中的固定路径，避免静态资源消耗函数请求。注意账户免费额度，未配置付费扩容。
+
+## GitHub Release
+
+在通过构建与快照检查后运行 `python scripts/release.py release`。ZIP 只打包预构建页面、许可、使用说明和本地查看器，不包含已采集数据。解压后在 `first-issue-radar` 目录运行 `python start.py`，访问 `http://127.0.0.1:4185/`。需要 Python 3.12+ 和网络，用户无需提供密钥。若站点接口不可用，查看器只会再尝试项目的公开数据分支。无法取得有效快照时显示错误。
 
 ## 故障处理与验收
 
@@ -32,4 +36,4 @@ wrangler pages deploy .output/pages --project-name <你的项目名> --branch ma
 - 回退数据时在数据分支用新的提交恢复上一份核验通过的文件，回滚前重新检查所有仓库的公开性与下架记录，排除已下架的条目。保留时间戳，不强推。回退界面时在 Cloudflare Pages 恢复上一份生产部署，再确认主域、深链接、接口版本和批次。若需要暂停刷新，单独禁用刷新工作流。
 - 全新目录复核可先下载一份公开快照并运行 `python scripts/snapshot.py restore snapshot.json`，再运行构建及 verify。恢复要求目标不存在。
 - 未登录环境打开首页、一个仓库、一个具体 Issue；核对原始链接、推荐状态和检查时间。手动更新后再次对照 `/api/snapshot` 与数据分支的批次。手动成功无法代替定时触发证据。
-- 公众可以在 GitHub 的 [工作流记录](https://github.com/NeverBeforr/pulse/actions) 查看结果。反馈误判时请提供公开证据链接，避免粘贴敏感内容。
+- 公众可以在 GitHub 的 [工作流记录](https://github.com/NeverBeforr/first-issue-radar/actions) 查看结果。反馈误判时请提供公开证据链接，避免粘贴敏感内容。
