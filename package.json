@@ -1,9 +1,9 @@
 {
   "name": "first-issue-radar",
   "description": "Find beginner-friendly GitHub issues and check claims and linked pull requests.",
-  "homepage": "https://pulse-oss.pages.dev/",
+  "homepage": "https://first-issue-radar.pages.dev/",
   "repository": "github:NeverBeforr/first-issue-radar",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "private": true,
   "type": "module",

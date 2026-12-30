@@ -87,7 +87,8 @@ class ReleaseTests(unittest.TestCase):
             fetch = opener.return_value.open
             fetch.side_effect = [response(old, viewer.SOURCES[0]), response(data, viewer.SOURCES[1])]
             self.assertEqual(viewer.fetch_batch(), data)
-            self.assertEqual(dict(opener.return_value.addheaders)["User-Agent"], "First-Issue-Radar/0.1.0")
+            version = json.loads((release.ROOT / "package.json").read_text(encoding="utf8"))["version"]
+            self.assertEqual(dict(opener.return_value.addheaders)["User-Agent"], "First-Issue-Radar/" + version)
             self.assertEqual([c.args[0] for c in fetch.call_args_list], list(viewer.SOURCES))
             data["issues"]["batch_id"] = "b" * 32
             fetch.side_effect = [response(data, viewer.SOURCES[0]), OSError()]
