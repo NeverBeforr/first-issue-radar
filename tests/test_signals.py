@@ -109,6 +109,23 @@ class SignalTests(unittest.TestCase):
             self.check("recommended", comment(msg), events=[])
         self.check("confirm", comment("This issue looks\nresolved."), events=["resolution"])
 
+    def test_closing_language_is_scoped_to_the_current_issue_and_paragraph(self):
+        for msg in ("PR #51 was merged. We can close this issue now.",
+                    "PR #51 was merged. Might be worth closing now.",
+                    "PR #51 was merged, we can close this issue.",
+                    "PR #51 was merged, please close this. Thanks!",
+                    "PR #51 was merged.\n\nWorth closing this one, thanks.",
+                    "This issue has been implemented\n\nAny suggestions for the next steps?"):
+            with self.subTest(msg=msg):
+                self.check("confirm", comment(msg), events=["resolution"])
+        for msg in ('Please remove the sentence "this is\ndone" from the docs.',
+                    "PR #51 was merged. We can close this PR now.",
+                    "PR #51 was merged. Worth closing another ticket.",
+                    "PR #51 was merged, close this issue #99.",
+                    "PR #51 was merged, no need to close this issue now."):
+            with self.subTest(msg=msg):
+                self.check("recommended", comment(msg), events=[])
+
     def test_ignored_bot_code_and_quotes(self):
         for msg in (comment("I will take this", login="test[bot]"),
                     {**comment("/assign"), "user": {"type": "Bot"}},

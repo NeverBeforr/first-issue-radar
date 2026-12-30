@@ -100,24 +100,31 @@ _DONE = re.compile(
 _MERGED = re.compile(r"\b(?:pr|pull request) #\d+ (?:got|was|has been|is) (?:already )?merged\b")
 
 
+_CLOSE_CURRENT = re.compile(
+    r"\b(?:worth closing(?: this(?: issue| one)?)?|close this(?: issue| one)?)\b"
+    r"(?=$|[,.!;:]| (?:now|today|then|please|thanks|as (?:completed|resolved|fixed)|"
+    r"since|because|so|after|given|with|already|too|for now|and|at this point)\b)"
+)
+
+
 def _reported_done(text):
     """A comment may report an unlinked fix. Ask for confirmation, never auto-close."""
-    text = re.sub(r'"[^"\n]*"|“[^”\n]*”|(?<!\w)\x27[^\x27\n]*\x27(?!\w)', " ", text)
+    # Keep Markdown paragraphs separate from unrelated questions. Join soft
+    # wraps first so neither a condition nor an inline quote is cut in half.
+    paragraphs = re.split(r"\n\s*\n", text)
+    text = "\n".join(" ".join(p.split()) for p in paragraphs)
+    text = re.sub(r'"[^"]*"|“[^”]*”|(?<!\w)\x27[^\x27]*\x27(?!\w)', " ", text)
     merged = closing = False
-    # Markdown soft wraps do not start a new sentence (e.g. "Until\nthis is fixed").
-    for sentence in re.split(r"(?<=[.!?。！？])\s*", " ".join(text.split())):
+    for sentence in re.split(r"(?<=[.!?。！？])\s*|\n", text):
         if _HESITATION.search(sentence) or re.search(
-            r"\b(?:if|once|when|until|before|unless|unrelated|another issue|no need|no reason|avoid)\b|"
+            r"\b(?:if|once|when|until|before|unless|unrelated|another issue|different issue|no need|no reason|too early|too soon|premature|avoid|refuse to)\b|"
             r"如果|假如|假设|若|一旦|是否|尚未|并非|还没|之前|以后|的话|了吗", sentence
         ):
             continue
         if _DONE.search(sentence):
             return True
         merged |= bool(_MERGED.search(sentence))
-        closing |= bool(re.fullmatch(
-            r"(?:it (?:is |may be )?|might be )?worth closing(?: this(?: (?:one|issue))?)?"
-            r"|(?:we can |please )?close this(?: issue)?", sentence.strip(" .!")
-        ))
+        closing |= bool(_CLOSE_CURRENT.search(sentence))
     return merged and closing
 
 
