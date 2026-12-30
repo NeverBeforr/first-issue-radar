@@ -90,6 +90,29 @@ _PARTIAL = re.compile(r"\b(?:partially (?:fixed|addressed|implemented)|partial f
 _OFFER = re.compile(r"\bif (?:you|they|anyone)(?:\b|')|如果你|若你")
 
 
+_DONE = re.compile(
+    r"\b(?:this(?: one| issue| task| feature| bug)? (?:looks|seems|appears|is|was|has been)|"
+    r"it (?:looks|seems|appears)) "
+    r"(?:to be )?(?:already )?(?:done|implemented|resolved|fixed|addressed|completed)\b|"
+    r"\b(?:implemented|fixed|resolved|addressed) (?:this|the issue) (?:in|via|with) (?:pr )?#\d+\b|"
+    r"(?:这个问题|此任务|这个功能)(?:已经|已)(?:实现|解决|完成|修复)"
+)
+_MERGED = re.compile(r"\b(?:pr|pull request) #\d+ (?:got|was|has been|is) (?:already )?merged\b")
+
+
+def _reported_done(text):
+    """A comment may report an unlinked fix. Ask for confirmation, never auto-close."""
+    merged = closing = False
+    for sentence in re.split(r"(?<=[.!?。！？])\s*|\n", text):
+        if _HESITATION.search(sentence) or re.search(r"\b(?:if|once|when|until|before|unless|unrelated|another issue)\b", sentence):
+            continue
+        if _DONE.search(sentence):
+            return True
+        merged |= bool(_MERGED.search(sentence))
+        closing |= bool(re.search(r"\b(?:worth closing|can close this|close this issue)\b", sentence))
+    return merged and closing
+
+
 def _assignment(text):
     """A question or instruction in a different sentence cannot negate an assignment."""
     targets = []
@@ -129,7 +152,7 @@ def replay(comments):
                        if pattern.search(unquoted)), None)
         if owner and _STOP.search(text):
             stopped, signal = url, "resolution"
-        elif _UNCERTAIN.search(text) or _PARTIAL.search(text):
+        elif _UNCERTAIN.search(text) or _PARTIAL.search(text) or _reported_done(text):
             uncertainty = ("partial" if _PARTIAL.search(text) else "resolution", url)
             signal = signal or uncertainty[0]
         elif assignment:

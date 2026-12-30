@@ -74,6 +74,23 @@ class SignalTests(unittest.TestCase):
         for label in ("needs triage", "needs-design", "bot-needs-human", "blocked"):
             self.check("confirm", issue={**ISSUE, "labels": ISSUE["labels"] + [{"name": label}]})
 
+    def test_a_comment_about_a_completed_fix_requires_confirmation(self):
+        for message in ("This one looks done already. PR #51 got merged today.",
+                        "PR #51 was merged. Might be worth closing.",
+                        "It seems to be implemented in the current version.",
+                        "I fixed this in PR #51.", "这个功能已经实现。"):
+            with self.subTest(message=message):
+                result = self.check("confirm", comment(message), events=["resolution"])
+                self.assertEqual(result["checks"][1]["url"], comment(message)["html_url"])
+        for message in ("Is this done?", "This is done?", "This is not done.",
+                        "Once this is done, update the docs.", "PR #51 was merged for another issue.",
+                        "Until this is fixed, use the workaround.", "This shows where it is implemented.",
+                        "> This issue is done.\nThat is an old quote.", "~~~\nThis is done.\n~~~"):
+            with self.subTest(message=message):
+                self.check("recommended", comment(message), events=[])
+        self.check("taken", comment("This looks done."), issue={**ISSUE, "assignees": 1})
+        self.check("taken", comment("This looks done."), prs=[recent("Closes #42")])
+
     def test_ignored_bot_code_and_quotes(self):
         for msg in (comment("I will take this", login="test[bot]"),
                     {**comment("/assign"), "user": {"type": "Bot"}},
