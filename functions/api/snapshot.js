@@ -1,5 +1,5 @@
 // Cloudflare Pages only handles the fixed, public data URL. No visitor headers or credentials leave the site.
-const source = 'https://raw.githubusercontent.com/NeverBeforr/pulse/pulse-data/snapshot.json'
+const source = 'https://raw.githubusercontent.com/NeverBeforr/first-issue-radar/pulse-data/snapshot.json'
 
 export async function onRequestGet() {
   try {
