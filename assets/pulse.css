@@ -12,7 +12,7 @@ a:hover,.guide:hover,.copy:hover,.page-foot button:hover{color:var(--brand)}
 .top{background:var(--paper);border-bottom:1px solid var(--line)}
 .top .wrap{height:69px}
 .brand,.guide,.repo-link,.updated,.status,.lang,.signal-name,.signal-value,.actions,.entry-top,.entry-bottom,.detail h3,.primary,.secondary,.copy,.page-foot,.dialog-top,.alertbar,.page-foot span{display:flex;align-items:center}
-.brand{font-size:25px;font-weight:750;letter-spacing:-1.1px;gap:10px;color:var(--ink)}
+.brand{font-size:22px;font-weight:750;letter-spacing:-.85px;gap:10px;color:var(--ink);white-space:nowrap}
 .guide,.repo-link{font-size:14px;gap:8px;font-weight:550;color:#495169}
 .rule-v{width:1px;height:18px;background:var(--line)}
 .repo-link svg:last-child{color:var(--muted)}
@@ -125,7 +125,7 @@ body:has(dialog[open]){overflow:hidden}
 }
 @media(max-width:620px){
  .top .wrap{height:58px}
- .brand{font-size:22px;gap:7px}.brand img{width:29px}
+ .brand{font-size:clamp(15px,4.55vw,20px);letter-spacing:-.55px;gap:6px}.brand img{width:26px}
  .guide,.repo-link{font-size:12px;gap:4px}
  .intro{padding:24px 0 19px}
  .intro h1{font-size:26px}
@@ -266,6 +266,13 @@ nav button span,.toolbar small{min-width:20px;line-height:20px;border-radius:6px
  :lang(en) .top-inner nav svg{display:none}
 }
 @media(max-width:355px){
+ .top .tools{gap:4px}
+ .top .tools :is(button,a){min-width:25px}
+ .top .tools .guide{font-size:11px}
+ .detail-pad>div:first-child{gap:3px}
+ .mobile-detail .original{font-size:12px;gap:0}
+ .mobile-detail .status{padding-inline:5px}
+ .mobile-detail .detail-pad{padding-inline:13px}
  .tabs button{flex-direction:column;gap:2px;font-size:12px;height:58px}
  :lang(en) .tabs button{font-size:11px}
  .toolbar .secondary{font-size:12px;padding-inline:7px}
