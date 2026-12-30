@@ -1,4 +1,4 @@
-"""Serve only Pulse's static build, on loopback, without using the Windows .js MIME mapping."""
+"""Serve the First Issue Radar build on loopback with explicit module types."""
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import argparse
@@ -24,7 +24,7 @@ if __name__ == "__main__":
     if not (root / "index.html").is_file() or not (root / "data/metadata.json").is_file():
         parser.error("请先执行 python -m collector 并运行 npm run generate")
     with ThreadingHTTPServer(("127.0.0.1", args.port), partial(StaticFiles, directory=str(root))) as server:
-        print(f"Pulse http://127.0.0.1:{server.server_port}/", flush=True)
+        print(f"First Issue Radar http://127.0.0.1:{server.server_port}/", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
