@@ -44,7 +44,9 @@ class SiteLinks(unittest.TestCase):
     def test_legacy_project_keeps_the_original_api(self):
         self.assertEqual(read("legacy-pages/_redirects").strip(), f"/* {SITE}/:splat 302")
         routes = json.loads(read("legacy-pages/_routes.json"))
-        self.assertEqual(routes, json.loads(read("public/_routes.json")))
+        current = json.loads(read("public/_routes.json"))
+        self.assertEqual(current, dict(routes, include=routes["include"] + ["/api/v2/recheck"]))
+        self.assertTrue((ROOT / "functions/api/v2/recheck.js").is_file())
         self.assertEqual(routes["include"], ["/api/snapshot", "/api/v2/snapshot"])
         self.assertTrue((ROOT / "functions/api/v2/snapshot.js").is_file())
         self.assertEqual(routes["exclude"], [])
