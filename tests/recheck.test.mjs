@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { visibleIssue } from '../utils/issues.ts'
-import { carryChecks, recheckIssue } from '../utils/recheck.ts'
+import { carryChecks, recheckIssue, recheckViewer } from '../utils/recheck.ts'
 
 const repo = { id: 'r', full_name: 'demo/tool', url: 'https://github.com/demo/tool', refresh_status: 'ok' }
 const api = 'https://api.github.com/repos/' + repo.full_name
@@ -305,4 +305,39 @@ test('A newer batch controls all metadata and only carries later evidence agains
     assert.deepEqual(carryChecks([{...item,...patch}], earlier), {})
   }
   assert.deepEqual(carryChecks([item], {[item.id]:{state:'success',at:fresh,item:sample}}), {})
+})
+
+test('A late full run cannot replace a newer verified assignment after partial failure or a later 429', async t => {
+  const run = github(t)
+  const patch = { assignees:[{type:'User'}], updated_at:fresh }
+  const partial = await run({ patch, pulls:new Response(null,{status:503}) })
+  const full = await run({ patch })
+  const batch = { ...sample, checked_at:ago(3), title:'Fresh title' }
+  for (const live of [partial, {...full,state:'limited'}, {...full,state:'error'}]) {
+    const kept = carryChecks([batch],{[sample.id]:live})[sample.id]
+    assert.equal(kept.item.status, 'taken')
+    assert.equal(kept.item.complete, live.item.complete)
+    assert.equal(kept.at, live.at)
+    assert.equal(kept.item.checked_at, batch.checked_at)
+    assert.equal(kept.item.title, batch.title)
+  }
+  assert.equal(partial.at,undefined)
+})
+
+test('ZIP viewer retries from snapshot after a missed comment, then refuses to promote a prior warning', async t => {
+  const run = github(t)
+  const failed = await run({ patch:newComment, timeline:new Response(null,{status:503}) })
+  assert.equal(failed.item.complete,false)
+  const signal = new AbortController().signal
+  await run({patch:newComment,timeline:[comment]})
+  const success = await recheckViewer(failed.item, sample, signal)
+  assert.equal(success.state,'success')
+  assert.equal(success.item.complete,true)
+  assert.equal(success.item.events[0].type,'claim')
+  assert.equal(check(success.item,'comments').url,comment.html_url)
+  assert.ok(Date.parse(success.at))
+  await run()
+  assert.equal((await recheckViewer(success.item, sample, signal)).state,'error')
+  const prior = {...sample,status:'taken'}
+  assert.equal((await recheckViewer(prior, sample, signal)).item.status,'confirm')
 })

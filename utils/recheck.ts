@@ -214,18 +214,33 @@ export async function recheckIssue(row: Row, signal: AbortSignal, request: Read 
   }
 }
 
+// Always compare against the original snapshot. A partially failed request
+// may have advanced the comment count without obtaining the new comments.
+export async function recheckViewer(row: Row, baseline: Issue, signal: AbortSignal): Promise<Recheck> {
+  const result = await recheckIssue({ ...row, ...baseline }, signal)
+  if (result.item && Date.parse(result.item.updated_at) < Date.parse(row.updated_at)) return { state:'error' }
+  if (result.item?.status === 'recommended' && row.status !== 'recommended') {
+    result.item.status = 'confirm'
+    result.item.reason = changed
+  }
+  return result
+}
+
 export function carryChecks(items: Issue[], old: Record<string, Recheck>) {
   const kept: Record<string, Recheck> = {}
   for (const item of items) {
     const live = old[item.id]
     const result = live?.item
-    if (!result || !live.at || result.url !== item.url || live.state !== 'success' ||
-        result.status === 'recommended' || item.status !== 'recommended' ||
-        !item.complete || item.stale_source || !item.checked_at ||
-        Date.parse(live.at) <= Date.parse(item.checked_at) ||
+    if (!live || !result || result.url !== item.url || result.status === 'recommended' ||
+        item.status !== 'recommended' || !item.complete || item.stale_source || !item.checked_at ||
         Date.parse(result.updated_at) < Date.parse(item.updated_at)) continue
-    const { status, reason, checks, events, comments_count, updated_at } = result
-    kept[item.id] = { ...live, item:{ ...item, status, reason, checks, events, comments_count, updated_at } }
+    // The issue or a linked PR may be newer even if a secondary request failed.
+    // A later failed retry must not erase previously verified evidence.
+    const evidenceAt = Math.max(live.at ? Date.parse(live.at) : 0, Date.parse(result.updated_at),
+      ...(result.events ?? []).map(e => Date.parse(e.at)))
+    if (!(evidenceAt > Date.parse(item.checked_at))) continue
+    const { status, reason, checks, events, comments_count, updated_at, complete } = result
+    kept[item.id] = { ...live, item:{ ...item, status, reason, checks, events, comments_count, updated_at, complete } }
   }
   return kept
 }

@@ -132,7 +132,7 @@ export function visibleIssue(item: Issue, now: number, ttlHours: number, repo?: 
   return { ...item, status, stale, warning, reason: downgrade ? warning : item.reason }
 }
 export type VisibleIssue = ReturnType<typeof visibleIssue>
-export type Row = VisibleIssue & { repo: Repository }
+export type Row = VisibleIssue & { repo: Repository; snapshotComplete: boolean }
 
 export const defaults = {
   q: '', language: '', area: '', kind: '', work: '', practice: '', difficulty: '', age: '', repo: '',

@@ -62,7 +62,7 @@ async function copyLink() {
       <div class="check-bar">
         <div class="check-stamps">
           <p>
-            <span>{{ t('全量核查','Snapshot check') }} <b v-if="item.checked_at">{{ ago(item.checked_at, now, true) }}</b></span>
+            <span>{{ item.snapshotComplete ? t('全量核查','Snapshot check') : t('部分核查','Partial check') }} <b v-if="item.checked_at">{{ ago(item.checked_at, now, true) }}</b></span>
             <time v-if="item.checked_at" data-check-time :datetime="item.checked_at">{{ absolute(item.checked_at) }}</time>
             <span v-else data-check-time>{{ t('尚未核实','Not verified') }}</span>
           </p>

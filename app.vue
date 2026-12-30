@@ -8,7 +8,7 @@ import {
   applyFilters, defaults, dimensions, filterIssues, isPractice, issueName, labels, loadSnapshot, parseRoute, readSaved, workLabel,
   shareable, sortIssues, states, visibleIssue, type Row, type Route, type Saved, type Repository
 } from './utils/issues'
-import { carryChecks, recheckIssue, type Recheck } from './utils/recheck'
+import { carryChecks, recheckViewer, type Recheck } from './utils/recheck'
 import { isViewer, recheckPublished } from './utils/issues'
 import { usePulseLocale } from './utils/locale'
 import { productName, repositoryUrl, titles } from './utils/brand'
@@ -50,7 +50,7 @@ const entries = computed<Row[]>(() => {
   if (!data) return []
   return data.issues.map(item => {
     const repo = data.repoMap.get(item.repo_id)!
-    return { ...visibleIssue(rechecks.value[item.id]?.item ?? item, now.value, data.meta.ttl_hours, repo), repo }
+    return { ...visibleIssue(rechecks.value[item.id]?.item ?? item, now.value, data.meta.ttl_hours, repo), repo, snapshotComplete:item.complete }
   })
 })
 const stats = computed(() => {
@@ -149,8 +149,9 @@ async function recheck(item: Row) {
   const timerId = setTimeout(() => controller.abort(), 20000)
   record({ ...prior, state:'pending', retryAt:undefined })
   try {
+    const original = snapshot.value!.issues.find(i => i.id === key)!
     const result = isViewer()
-      ? await recheckIssue(item, controller.signal)
+      ? await recheckViewer(item, original, controller.signal)
       : await recheckPublished(item, snapshot.value!.meta.batch_id, controller.signal)
     if (pending.get(key) !== controller) return
     if (result.state === 'limited') blockedUntil = result.retryAt ?? 0

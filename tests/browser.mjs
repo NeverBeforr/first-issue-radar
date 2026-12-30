@@ -232,6 +232,16 @@ try {
   await stale.locator('.entry').first().waitFor()
   assert.deepEqual(errors, [])
   console.log('Expiry, mixed-batch refusal, reload recovery: passed')
+  const partial = expected.find(i => !i.complete && i.checked_at)
+  if (partial) {
+    const page = await context.newPage()
+    await page.goto(url + '?lang=zh&issue=' + encodeURIComponent(keyOf(partial)))
+    const part = page.locator('.preview .check-stamps')
+    await part.waitFor()
+    assert.match(await part.innerText(), /部分核查/)
+    assert.equal(await part.locator('[data-check-time]').getAttribute('datetime'), partial.checked_at)
+    await page.close()
+  }
   await checkRecheck(selected)
   // A newer scheduled batch can arrive while a tab stays open. It must be
   // picked up without a reload, retaining the active language and filters.

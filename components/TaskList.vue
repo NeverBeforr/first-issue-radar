@@ -75,7 +75,7 @@ function toggleAll() {
             <time :datetime="item.updated_at" :title="absolute(item.updated_at)">{{ t('更新 ','Updated ') }}{{ ago(item.updated_at,now) }}</time>
             <time v-if="item.checked_at" data-check-time :datetime="item.checked_at" :title="absolute(item.checked_at)">
               <ShieldCheck aria-hidden="true" :size="13" />
-              {{ t('核查 ','Checked ') }}{{ ago(item.checked_at,now) }}
+              {{ item.snapshotComplete ? t('核查 ','Checked ') : t('部分核查 ','Partial check ') }}{{ ago(item.checked_at,now) }}
             </time>
             <span v-else data-check-time>{{ t('尚未核实','Not verified') }}</span>
             <time v-if="recheckedAt" data-rechecked-at :datetime="recheckedAt" :title="absolute(recheckedAt)">{{ t('复查 ','Rechecked ') }}{{ ago(recheckedAt,now) }}</time>
