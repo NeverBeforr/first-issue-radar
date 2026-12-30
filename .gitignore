@@ -30,3 +30,6 @@ public/data/
 .dev.vars*
 snapshot.json
 previous.json
+/release/
+/first-issue-radar-*-static.zip
+/first-issue-radar-*-static.zip.sha256
