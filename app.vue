@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import {
-  ArrowDownWideNarrow, ArrowUpRight, BookOpen, Bookmark, ChevronDown, CircleDot, Clock3, Compass,
+  ArrowDownWideNarrow, ArrowUpRight, BookOpen, Bookmark, ChevronDown, CircleDot, Clock3, CodeXml, Compass,
   FolderGit2, Github, Info, Link2, Moon, RefreshCw, Search, SearchX, SlidersHorizontal, Sun, X
 } from 'lucide-vue-next'
 import {
-  defaults, dimensions, filterIssues, issueName, labels, loadSnapshot, parseRoute, readSaved,
+  applyFilters, defaults, dimensions, filterIssues, isPractice, issueName, labels, loadSnapshot, parseRoute, readSaved, workLabel,
   shareable, sortIssues, states, visibleIssue, type Row, type Route, type Saved, type Repository
 } from './utils/issues'
 import { usePulseLocale } from './utils/locale'
@@ -48,20 +48,28 @@ const entries = computed<Row[]>(() => {
   })
 })
 const stats = computed(() => {
-  const counts = new Map(repos.value.map(r => [r.id, { count: 0, recommended: 0 }]))
+  const counts = new Map(repos.value.map(r => [r.id, { count: 0, recommended: 0, practice: 0 }]))
   for (const row of entries.value) {
     if (row.status === 'excluded') continue
     const info = counts.get(row.repo_id)!
     info.count++
-    if (row.status === 'recommended') info.recommended++
+    if (row.status === 'recommended') {
+      info.recommended++
+      if (isPractice(row.work_type)) info.practice++
+    }
   }
   return counts
 })
 const browseRepos = computed(() => repos.value.filter(r =>
   [r.full_name, r.language, r.description, text(r.area)].join(' ').toLowerCase().includes(repoQuery.value.toLowerCase().trim()))
-  .sort((a,b) => stats.value.get(b.id)!.recommended - stats.value.get(a.id)!.recommended ||
+  .sort((a,b) => stats.value.get(b.id)!.practice - stats.value.get(a.id)!.practice ||
+    stats.value.get(b.id)!.recommended - stats.value.get(a.id)!.recommended ||
     stats.value.get(b.id)!.count - stats.value.get(a.id)!.count || a.full_name.localeCompare(b.full_name)))
 const filtered = computed(() => filterIssues(entries.value, route.value, now.value))
+const practiceCount = computed(() => {
+  const practice = applyFilters(route.value, { practice: '1' })
+  return filterIssues(entries.value, practice, now.value).filter(i => i.status === 'recommended').length
+})
 const shown = computed(() => sortIssues(filtered.value.filter(i => route.value.state === 'all' || i.status === route.value.state), route.value.order))
 const count = (state: typeof states[number]) => state === 'all' ? filtered.value.length : filtered.value.filter(i => i.status === state).length
 const selected = computed(() => {
@@ -71,7 +79,7 @@ const selected = computed(() => {
   return matches.length === 1 ? matches[0] : undefined
 })
 const current = computed(() => route.value.issue ? selected.value : shown.value[0])
-const outdated = computed(() => entries.value.some(i => i.stale))
+const outdated = computed(() => entries.value.filter(i => i.stale).length)
 const hasRecommendation = computed(() => entries.value.some(i => i.status === 'recommended'))
 const chips = computed(() => {
   const values = route.value
@@ -80,6 +88,7 @@ const chips = computed(() => {
     if (!value) return []
     let title = text(value)
     if (key === 'repo' || key === 'language') title = value
+    if (key === 'work') title = text(workLabel(value))
     if (key === 'age') title = value === '1' ? t('近 24 小时','Last 24 hours') : t('近 '+value+' 天','Last '+value+' days')
     return [{ key, title }]
   })
@@ -116,7 +125,7 @@ function navigate(patch: Partial<Route>, replace = false) {
   route.value = next
 }
 function changeFilters(patch: Partial<Route>, replace = false) {
-  navigate({ ...patch, issue:'' }, replace)
+  navigate({ ...applyFilters(route.value, patch), issue:'' }, replace)
 }
 function switchView(view: string) {
   if (view === 'repos') repoQuery.value = ''
@@ -261,7 +270,7 @@ onUnmounted(() => {
     <section class="intro">
       <SignalArt/>
       <h1>{{ heading }}<span>.</span></h1>
-      <p v-if="route.view === 'issues'">{{ t('查看认领记录和关联 PR，找到适合你的第一次贡献。','Check claims and pull requests before your first contribution.') }}</p>
+      <p v-if="route.view === 'issues'">{{ t('找一个适合练手的任务，先核对认领讨论和相关 PR。','Find a task to practice on. Check claims and pull requests before starting.') }}</p>
       <p v-else-if="route.view === 'repos'">{{ t('比较贡献指南、维护者回应和适合新人的任务。','Compare contribution guides, maintainer replies and open issues.') }}</p>
       <p v-else>{{ t('收藏只保存在当前浏览器，不会上传。','Saved items stay in this browser.') }}</p>
     </section>
@@ -275,9 +284,11 @@ onUnmounted(() => {
     <template v-else>
       <div v-if="outdated || !hasRecommendation || snapshot.meta.failed_repos" class="alertbar" role="status">
         <Info :size="16"/>
-        {{ outdated ? t('部分核查已过期或缺失，已撤下对应推荐，请核对 GitHub 原文。','Some checks have expired or failed. Verify current availability on GitHub.')
-          : snapshot.meta.failed_repos ? t('部分仓库未更新，请查看筛选说明。','Some repositories could not refresh. See the guide.')
-          : t('暂时没有推荐任务。可以先查看待确认项和最新讨论。','No recommendations yet. Check tentative tasks and recent replies.') }}
+        <span>
+          <template v-if="snapshot.meta.failed_repos">{{ t(snapshot.meta.failed_repos + ' 个仓库未能更新。','Refresh failed for ' + snapshot.meta.failed_repos + (snapshot.meta.failed_repos === 1 ? ' repository. ' : ' repositories. ')) }}</template>
+          <template v-if="outdated">{{ t(outdated + ' 条任务缺少有效核查，已排除在推荐之外。','We excluded ' + outdated + (outdated === 1 ? ' issue' : ' issues') + ' without fresh checks from recommendations.') }}</template>
+          <template v-else-if="!hasRecommendation">{{ t('暂时没有推荐任务。可以先查看待确认项和最新讨论。','No recommendations yet. Check tentative tasks and recent replies.') }}</template>
+        </span>
       </div>
       <template v-if="route.view === 'issues'">
         <section class="toolbar" :aria-label="t('搜索和筛选','Search and filter')">
@@ -299,6 +310,14 @@ onUnmounted(() => {
           <span class="updated" :title="absolute(snapshot.meta.generated_at)"><Clock3 :size="15"/>{{ t('快照更新于 ','Refreshed ') }}{{ ago(snapshot.meta.generated_at, now) }}</span>
         </section>
         <p v-if="shareMessage" class="share-note" role="status">{{ shareMessage }}</p>
+        <div class="practice-bar">
+          <button data-practice role="switch" :aria-checked="route.practice === '1'" aria-describedby="practice-scope"
+            @click="changeFilters({ practice:route.practice ? '' : '1' })">
+            <CodeXml :size="18" />{{ t('仅看编程实践','Coding tasks only') }}<span class="switch-track" aria-hidden="true"></span>
+          </button>
+          <span id="practice-scope">{{ t('代码开发、测试验证与工程配置','Code, tests and tooling') }}</span>
+          <span class="practice-count" role="status">{{ t('其中推荐 ' + practiceCount + ' 条', practiceCount + ' recommended') }}</span>
+        </div>
         <div v-if="chips.length || route.q || route.state !== 'all'" class="chips">
           <span>{{ shown.length }} {{ t('条匹配','matches') }}</span>
           <button v-for="c in chips" :key="c.key" @click="changeFilters({ [c.key]:'' })">{{ c.title }}<X :size="13"/></button>
@@ -316,7 +335,12 @@ onUnmounted(() => {
               </button>
             </div>
             <div v-if="!shown.length" class="notice">
-              <SearchX :size="26" /><h2>{{ t('没有匹配的任务','No matching issues') }}</h2>
+              <SearchX :size="26" />
+              <h2 v-if="route.practice && route.state === 'recommended'">{{ t('当前筛选下暂无推荐的编程任务','No recommended coding tasks match these filters') }}</h2>
+              <h2 v-else>{{ t('没有匹配的任务','No matching issues') }}</h2>
+              <button v-if="route.state !== 'confirm' && count('confirm')" class="primary" @click="changeFilters({state:'confirm'})">
+                {{ t('查看需确认的任务','See tasks to verify') }} · {{ count('confirm') }}
+              </button>
               <button class="secondary" @click="changeFilters(defaults)">{{ t('重置条件','Reset search') }}</button>
             </div>
             <TaskList v-else :items="shown" :current-id="current?.id" :now="now" :saved="savedIds" @select="openIssue" @save="saveIssue"/>
@@ -345,7 +369,7 @@ onUnmounted(() => {
         </div>
         <div v-else class="repo-grid">
           <RepoBox v-for="r in browseRepos" :key="r.id" :repo="r" :now="now" :saved="savedIds.has(r.id)"
-            :count="stats.get(r.id)!.count" :recommended="stats.get(r.id)!.recommended" @save="saveRepo(r)" @browse="browse(r)"/>
+            v-bind="stats.get(r.id)!" @save="saveRepo(r)" @browse="browse(r)"/>
         </div>
       </template>
       <template v-else>
@@ -371,7 +395,7 @@ onUnmounted(() => {
           <h2 v-if="savedRepos.length" class="group-title">{{ t('收藏的仓库','Saved repositories') }} · {{ savedRepos.length }}</h2>
           <div class="repo-grid">
             <div v-for="f in savedRepos" :key="f.id" class="saved-repo">
-              <RepoBox v-if="f.repo" :repo="f.repo" :now="now" saved :count="stats.get(f.id)!.count" :recommended="stats.get(f.id)!.recommended" @save="toggle(f)" @browse="browse(f.repo)" />
+              <RepoBox v-if="f.repo" :repo="f.repo" :now="now" saved v-bind="stats.get(f.id)!" @save="toggle(f)" @browse="browse(f.repo)" />
               <div v-else class="repo-card">
                 <div class="flex justify-between gap-3">
                   <a :href="f.url" target="_blank" rel="noopener noreferrer">{{ f.title }} <ArrowUpRight :size="14"/></a>

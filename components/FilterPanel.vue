@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { X, ChevronDown } from 'lucide-vue-next'
-import { defaults, dimensions, type Route, type Repository } from '~/utils/issues'
+import { defaults, dimensions, isPractice, workLabel, workLabels, type Route, type Repository } from '~/utils/issues'
 import { usePulseLocale } from '~/utils/locale'
 const props = defineProps<{ route: Route, repos: Repository[] }>()
 const emit = defineEmits<{ apply: [value: Partial<Route>] }>()
@@ -12,11 +12,12 @@ const languages = computed(() => Array.from(new Set(props.repos.map(r => r.langu
 const areas = computed(() => Array.from(new Set(props.repos.map(r => r.area))).sort())
 const names = {
   language: () => t('仓库主语言','Repository language'), area: () => t('技术方向','Category'),
+  work: () => t('工作内容','Work involved'),
   kind: () => t('任务类型','Issue type'), difficulty: () => t('难度','Level'),
   age: () => t('发布时间','Created')
 }
 const choices = computed(() => ({
-  language: languages.value, area: areas.value, kind: ['Bug','文档','测试','增强','示例','其他'],
+  language: languages.value, area: areas.value, work: Object.keys(workLabels), kind: ['Bug','文档','测试','增强','示例','其他'],
   difficulty: ['首次贡献','入门','进阶','暂未判断'], age: ['1','3','7','30']
 }))
 function open() {
@@ -41,11 +42,14 @@ defineExpose({ open })
         <select :name="key" :aria-label="names[key]()" v-model="draft[key]">
           <option value="">{{ t('不限','Any') }}</option>
           <option v-for="v in choices[key]" :key="v" :value="v">
-            {{ key === 'age' ? (v === '1' ? t('近 24 小时','Last 24 hours') : t('近 '+v+' 天','Last '+v+' days')) : text(v) }}
+            {{ key === 'age' ? (v === '1' ? t('近 24 小时','Last 24 hours') : t('近 '+v+' 天','Last '+v+' days')) : text(key === 'work' ? workLabel(v) : v) }}
           </option>
         </select>
         <ChevronDown :size="16"/>
       </label>
+      <p class="stamp" v-if="route.practice && draft.work && !isPractice(draft.work)">
+        {{ t('此工作内容不属于编程实践，应用后将关闭「仅看编程实践」。','Applying this filter will turn off “Coding tasks only”.') }}
+      </p>
       <div class="filter-actions">
         <button type="button" class="secondary" @click="draft = { ...defaults }">{{ t('重置','Reset') }}</button>
         <button data-apply class="primary">{{ t('应用筛选','Apply filters') }}</button>

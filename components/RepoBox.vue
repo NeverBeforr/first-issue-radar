@@ -3,7 +3,7 @@
 import { ArrowRight, BookOpen, Github, Star, ExternalLink } from 'lucide-vue-next'
 import { usePulseLocale } from '~/utils/locale'
 import type { Repository } from '~/utils/issues'
-defineProps<{ repo: Repository, now: number, saved: boolean, count: number, recommended: number }>()
+defineProps<{ repo: Repository, now: number, saved: boolean, count: number, recommended: number, practice: number }>()
 defineEmits<{ save: [], browse: [] }>()
 const { t, text, ago, absolute } = usePulseLocale()
 </script>
@@ -29,7 +29,9 @@ const { t, text, ago, absolute } = usePulseLocale()
           {{ ago(repo.last_maintained_at, now) }} <ExternalLink :size="12" /></a>
           <template v-else>{{ t('暂无记录','Unknown') }}</template></dd>
       </div>
-      <div><dt>{{ t('推荐 / 候选','Ready / total') }}</dt><dd>{{ recommended }} / {{ count }}</dd></div>
+      <div><dt>{{ t('推荐 / 候选','Ready / total') }}</dt><dd>{{ recommended }} / {{ count }}</dd>
+        <span v-if="practice" class="practice-stat">{{ t('含编程 ' + practice + ' 条', practice + ' coding') }}</span>
+      </div>
     </dl>
     <p v-if="repo.refresh_status === 'stale'" class="warn">{{ t('本次刷新失败，展示上次结果。','Refresh failed. Showing previous results.') }}</p>
     <div class="repo-actions">

@@ -2,6 +2,23 @@ export const labels = {
   recommended: '推荐参与', confirm: '建议确认', taken: '有人参与', excluded: '暂不推荐'
 } as const
 export type Status = keyof typeof labels
+export const workLabels = {
+  code: '代码开发', test: '测试验证', tooling: '工程配置', docs: '文档编写', content: '翻译与内容', unknown: '工作未明'
+} as const
+export type Work = keyof typeof workLabels
+export function workLabel(work?: string) {
+  return work && Object.hasOwn(workLabels, work) ? workLabels[work as Work] : workLabels.unknown
+}
+export function isPractice(work?: string) {
+  return work === 'code' || work === 'test' || work === 'tooling'
+}
+export const eventLabels = {
+  inquiry: '询问任务状态', intent: '表达参与意向', claim: '申请认领', confirmed: '维护者确认认领',
+  progress: '报告开发进展', withdraw: '参与者退出', release: '维护者重新开放', resolution: '疑似已解决',
+  partial: '部分实现', pr_open: '关联 PR 进行中', pr_draft: '关联 PR 仍为草稿', pr_reference: 'PR 提及此任务',
+  pr_possible: '可能相关的 PR', pr_merged: 'PR 已合并', pr_closed: 'PR 已关闭，未合并', silent: '此后超 90 天未识别到新进展'
+} as const
+export type IssueEvent = { type: keyof typeof eventLabels; at: string; url: string }
 export type Check = {
   key: 'assignee' | 'comments' | 'pr'
   state: 'clear' | 'found' | 'unknown'
@@ -14,6 +31,7 @@ export type Issue = {
   status: Status; reason: string; checks: Check[]
   created_at: string; updated_at: string; checked_at: string | null; comments_count: number; complete: boolean
   stale_source?: boolean; has_repro?: boolean
+  work_type?: Work; template_key?: string | null; events?: IssueEvent[]
 }
 export type Repository = {
   id: string; full_name: string; language: string; description: string; stars: number
@@ -38,6 +56,15 @@ export function githubUrl(url: string) {
 export const issueName = (repo: Repository, issue: Issue) => repo.full_name + '#' + issue.number
 export const validRepo = (name: string) => /^[a-z0-9-]+\/[\w.-]+$/i.test(name) && !/\/\.{1,2}$/.test(name)
 
+function validEvent(event: IssueEvent, issue: Issue) {
+  if (!event || typeof event.type !== 'string' || !Object.hasOwn(eventLabels, event.type)
+      || typeof event.at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(event.at)
+      || !Number.isFinite(Date.parse(event.at)) || typeof event.url !== 'string' || !githubUrl(event.url)) return false
+  const pr = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/pull\/[1-9]\d*$/.exec(event.url)
+  if (pr) return validRepo(pr[1]!)
+  return event.url.startsWith(issue.url) && /^#issuecomment-[1-9]\d*$/.test(event.url.slice(issue.url.length))
+}
+
 // Static files can land in different browser or proxy caches during deployment.
 export function validateSnapshot(meta: Metadata, repos: Batch<Repository>, issues: Batch<Issue>) {
   const repoMap = new Map(repos.items.map(r => [r.id, r]))
@@ -54,6 +81,11 @@ export function validateSnapshot(meta: Metadata, repos: Batch<Repository>, issue
       || issues.items.some(i => !i.id || !repoMap.has(i.repo_id) || !Object.hasOwn(labels, i.status)
         || !Number.isSafeInteger(i.number) || i.number <= 0 || i.url !== repoMap.get(i.repo_id)?.url + '/issues/' + i.number
         || !Array.isArray(i.labels) || !Array.isArray(i.checks)
+        || (i.work_type !== undefined && (typeof i.work_type !== 'string' || !Object.hasOwn(workLabels, i.work_type)))
+        || (i.template_key != null && typeof i.template_key !== 'string')
+        || (i.events !== undefined && (!Array.isArray(i.events) || i.events.length > 8 ||
+          i.events.some((event, index, all) => !validEvent(event, i)
+            || (index > 0 && Date.parse(event.at) < Date.parse(all[index-1]!.at)))))
         || i.checks.some(check => !['assignee','comments','pr'].includes(check.key)
           || (check.url && !githubUrl(check.url))))) {
     throw new Error('Invalid or mixed snapshot')
@@ -67,7 +99,7 @@ export async function loadSnapshot() {
   const local = typeof location === 'undefined' ||
     ['127.0.0.1', 'localhost', '[::1]'].includes(location.hostname)
   if (!local) {
-    const response = await fetch('/api/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
+    const response = await fetch('/api/v2/snapshot', { cache: 'no-store', signal: AbortSignal.timeout(10000) })
     if (!response.ok) throw new Error('Daily snapshot unavailable')
     const { metadata, repositories, issues } = await response.json()
     return validateSnapshot(metadata, repositories, issues)
@@ -88,23 +120,36 @@ export function visibleIssue(item: Issue, now: number, ttlHours: number, repo?: 
   const stale = expired || !!sourceFailed
   const incomplete = !item.complete || ['assignee', 'comments', 'pr'].some(key =>
     !item.checks.some(c => c.key === key && ['found', 'clear'].includes(c.state)))
-  const downgrade = (stale || incomplete) && item.status === 'recommended'
+  const conflicting = item.status === 'recommended' && item.checks.some(c => c.state !== 'clear')
+  const downgrade = (stale || incomplete || conflicting) && item.status === 'recommended'
   const status: Status = downgrade ? 'confirm' : item.status
   const warning = sourceFailed ? '仓库更新失败，保留上次核查结果。请到 GitHub 确认。'
     : expired ? '核查时间已过期或缺失，请到 GitHub 确认最新状态。'
-    : incomplete ? '部分信息未查完，请回到原文确认。' : ''
+    : incomplete ? '部分信息未查完，请回到原文确认。'
+    : conflicting ? '参与核查结果有冲突，请回到原文确认。' : ''
   return { ...item, status, stale, warning, reason: downgrade ? warning : item.reason }
 }
 export type VisibleIssue = ReturnType<typeof visibleIssue>
 export type Row = VisibleIssue & { repo: Repository }
 
 export const defaults = {
-  q: '', language: '', area: '', kind: '', difficulty: '', age: '', repo: '',
+  q: '', language: '', area: '', kind: '', work: '', practice: '', difficulty: '', age: '', repo: '',
   state: 'all', order: 'recommended', view: 'issues', issue: ''
 }
 export type Route = typeof defaults
-export const dimensions = ['language','area','kind','difficulty','age'] as const
+export const dimensions = ['language','area','work','kind','difficulty','age'] as const
 export const states = ['all','recommended','confirm','taken'] as const
+// An explicit work filter takes precedence unless the user just switched practice on.
+export function applyFilters(route: Route, patch: Partial<Route>): Route {
+  const next = { ...route, ...patch }
+  if (!Object.hasOwn(workLabels, next.work)) next.work = ''
+  if (next.practice !== '1') next.practice = ''
+  if (next.practice && next.work && !isPractice(next.work)) {
+    if (patch.practice === '1' && !patch.work) next.work = ''
+    else next.practice = ''
+  }
+  return next
+}
 export function parseRoute(search: string): Route {
   const p = new URLSearchParams(search)
   const r = { ...defaults }
@@ -116,7 +161,7 @@ export function parseRoute(search: string): Route {
   if (!states.some(s => s === r.state)) r.state = 'all'
   if (!['1','3','7','30'].includes(r.age)) r.age = ''
   if (!validRepo(r.repo)) r.repo = ''
-  return r
+  return applyFilters(defaults, r)
 }
 export function shareable(r: Route) {
   const p = new URLSearchParams()
@@ -130,17 +175,26 @@ export function filterIssues(rows: Row[], r: Route, now: number) {
     && (!r.repo || r.repo === i.repo.full_name)
     && (!r.language || r.language === i.repo.language)
     && (!r.area || r.area === i.repo.area)
+    && (!r.work || r.work === (i.work_type ?? 'unknown'))
+    && (!r.practice || isPractice(i.work_type))
     && (!r.kind || r.kind === i.kind)
     && (!r.difficulty || r.difficulty === i.difficulty)
     && (!r.age || now - Date.parse(i.created_at) <= Number(r.age) * 86400000)
     && (!term || [i.repo.full_name, i.title, '#' + i.number, i.kind, ...i.labels].join(' ').toLowerCase().includes(term)))
 }
 
-function evidenceScore(i: Row) {
-  return Number(i.difficulty === '首次贡献') * 4 + Number(!!i.has_repro) * 2 + Number(i.excerpt.length >= 60)
+// Show a location only when the public excerpt itself names a source file.
+export function mentionedFile(i: Pick<Issue, 'excerpt'>) {
+  return i.excerpt.match(/(?:^|[\s(:])((?:[\w.-]+\/)*[\w.-]+\.(?:py|tsx?|jsx?|go|rs|java|cpp|php|vue|kt|sh|ya?ml))(?=[\s,:;)]|\.(?:\s|$)|$)/i)?.[1]
 }
 
-// Rank inside each repository, then interleave repositories within one status.
+function evidenceScore(i: Row) {
+  return Number(i.difficulty === '首次贡献') * 4 + Number(!!i.has_repro) * 2 + Number(i.excerpt.length >= 60)
+    + Number(!!mentionedFile(i)) * 2 + Number(!!i.repo.contributing_url)
+}
+
+// Never promote an uncertain task above a recommendation. Interleave repositories
+// independently in each tier so a second coding task can outrank unrelated content.
 export function sortIssues(rows: Row[], order: string) {
   const field = order === 'created' ? 'created_at' : 'updated_at'
   const recent = (a: Row, b: Row) => Date.parse(b[field]) - Date.parse(a[field]) || b.number - a.number
@@ -148,17 +202,37 @@ export function sortIssues(rows: Row[], order: string) {
   if (order !== 'recommended') return [...rows].sort(recent)
   const output: Row[] = []
   for (const status of states.slice(1)) {
-    const counts = new Map<string, number>()
-    const ordered = rows.filter(i => i.status === status)
-      .sort((a, b) => evidenceScore(b) - evidenceScore(a) || recent(a, b))
-      .map(item => {
-        const rank = counts.get(item.repo_id) ?? 0
-        counts.set(item.repo_id, rank + 1)
-        return { rank, item }
-      })
-    output.push(...ordered.sort((a, b) => a.rank - b.rank).map(x => x.item))
+    for (const practice of [true, false]) {
+      const counts = new Map<string, number>()
+      const ordered = rows.filter(i => i.status === status && isPractice(i.work_type) === practice)
+        .sort((a, b) => evidenceScore(b) - evidenceScore(a) || recent(a, b))
+        .map(item => {
+          const rank = counts.get(item.repo_id) ?? 0
+          counts.set(item.repo_id, rank + 1)
+          return { rank, item }
+        })
+      output.push(...ordered.sort((a, b) => a.rank - b.rank).map(x => x.item))
+    }
   }
   return output
+}
+
+// Group only after filtering. Keeping the original indices preserves chronological
+// sorting when expanded, including for non-contiguous groups.
+export function issueGroups(rows: Row[]) {
+  const groups = new Map<string, Row[]>()
+  for (const row of rows) {
+    if (!row.template_key) continue
+    const key = JSON.stringify([row.repo_id, row.status, row.work_type ?? 'unknown', row.template_key])
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(row)
+  }
+  const membership = new Map<string, string>()
+  for (const [key, members] of groups) {
+    if (members.length < 2) groups.delete(key)
+    else for (const row of members) membership.set(row.id, key)
+  }
+  return { groups, membership }
 }
 
 export type Saved = { id: string; title: string; url: string; type: 'issue' | 'repo' }

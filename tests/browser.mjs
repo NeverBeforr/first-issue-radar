@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, readFileSync } from 'node:fs'
 
 const url = 'http://127.0.0.1:4184/'
-const dir = '.local/v01-release'
+const dir = '.local/v02-release'
 mkdirSync(dir, { recursive: true })
 const data = file => JSON.parse(readFileSync('.output/public/data/' + file + '.json', 'utf8'))
 const { items } = data('issues')
@@ -36,11 +36,46 @@ try {
   assert.match(await p.title(), /^First Issue Radar/)
   assert.equal(await p.locator('.brand').innerText(), 'First Issue Radar')
   assert.equal(await p.locator('.tools a').getAttribute('href'), 'https://github.com/NeverBeforr/first-issue-radar')
+  const expand = async () => {
+    const toggle = p.locator('[data-expand-all][aria-expanded=false]')
+    if (await toggle.count()) await toggle.click()
+  }
+  assert.equal(Number(await tabs.first().locator('small').innerText()), expected.length)
+  if (await p.locator('[data-group-toggle]').count()) {
+    const folded = await entries.count()
+    assert.ok(folded < expected.length)
+    await p.locator('[data-group-toggle]').first().click()
+    assert.ok(await entries.count() > folded)
+  }
+  await expand()
   assert.equal(await entries.count(), expected.length)
+  if (await p.locator('[data-expand-all]').count()) await p.locator('[data-expand-all]').click()
   const checkWidth = async () => assert.equal(await p.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth), true)
   await checkWidth()
   await p.screenshot({ path: dir + '/desktop.png' })
+  const technical = expected.filter(i => ['code', 'test', 'tooling'].includes(i.work_type))
+  const practice = p.locator('button[data-practice]')
+  await practice.press('Space')
+  assert.equal(await practice.getAttribute('aria-checked'), 'true')
+  assert.equal(new URL(p.url()).searchParams.get('practice'), '1')
+  await expand()
+  assert.equal(await entries.count(), technical.length)
+  await p.locator('button[data-state=recommended]').click()
+  const coding = technical.filter(i => i.status === 'recommended')
+  await expand()
+  assert.equal(await entries.count(), coding.length)
+  if (coding.length) {
+    await p.reload()
+    await entries.first().waitFor()
+    await expand()
+    assert.deepEqual((await entries.evaluateAll(ns => ns.map(n => n.dataset.repo+'#'+n.dataset.number))).sort(), coding.map(keyOf).sort())
+    const n = new Set(coding.map(i => i.repo_id)).size
+    assert.equal(new Set(await entries.evaluateAll((ns, n) => ns.slice(0,n).map(x => x.dataset.repo), n)).size, n)
+    await p.screenshot({ path: dir + '/practice.png' })
+  }
+  await p.goto(url)
+  await entries.first().waitFor()
   await p.getByRole('button', { name: '筛选说明' }).click()
   assert.equal(await p.locator('dialog.help a').first().getAttribute('href'),
     'https://github.com/NeverBeforr/first-issue-radar/issues/new')
@@ -60,6 +95,7 @@ try {
   const targetRepo = repos.find(r => r.id === sample.repo_id)
   await p.locator('[data-filters]').click()
   const settings = { language:targetRepo.language, kind:sample.kind, area:targetRepo.area, difficulty:sample.difficulty }
+  if (sample.work_type) settings.work = sample.work_type
   if (Date.parse(meta.generated_at) - Date.parse(sample.created_at) < 29*86400000) settings.age = '30'
   for (const [key, value] of Object.entries(settings))
     await p.locator('select[name="'+key+'"]').selectOption(value)
@@ -67,20 +103,24 @@ try {
   await p.locator('button[data-state="'+sample.status+'"]').click()
   await p.locator('select[name=order]').selectOption('created')
   const shared = p.url()
+  await expand()
   const selectedIds = await entries.evaluateAll(nodes => nodes.map(x => x.dataset.repo+'#'+x.dataset.number))
   assert.ok(selectedIds.includes(keyOf(sample)))
   for (const [key,value] of Object.entries(settings)) assert.equal(new URL(shared).searchParams.get(key), value)
   await p.reload()
   await entries.first().waitFor()
+  await expand()
   assert.deepEqual(await entries.evaluateAll(nodes => nodes.map(x => x.dataset.repo+'#'+x.dataset.number)), selectedIds)
   await p.screenshot({path:dir+'/filtered.png'})
   await p.keyboard.press('/')
   assert.ok(await search.evaluate(el => el === document.activeElement))
   await search.fill('no_result_00000000')
   await p.getByText('重置条件').click()
+  await expand()
   assert.equal(await entries.count(), expected.length)
   for (const [index, status] of ['recommended', 'confirm', 'taken'].entries()) {
     await tabs.nth(index + 1).click()
+    await expand()
     assert.equal(await entries.count(), Number(await tabs.nth(index + 1).locator('small').innerText()))
     if (await entries.count()) assert.equal(await entries.locator('.status.' + status).count(), await entries.count())
   }
@@ -88,7 +128,7 @@ try {
   const selected = expected.find(i => i.status === 'recommended') ?? expected[0]
   await search.fill('#' + selected.number)
   await p.locator('.entry[data-number="'+selected.number+'"][data-repo="'+nameOf(selected)+'"]').press('Enter')
-  assert.equal(await p.locator('.preview .signals li').count(), 3)
+  assert.equal(await p.locator('.preview .checks > li').count(), 3)
   assert.equal(await p.locator('.preview .primary').getAttribute('href'), selected.url)
   const popup = p.waitForEvent('popup')
   await p.locator('.preview .primary').click()
@@ -133,7 +173,7 @@ try {
   await p.locator('[data-theme-toggle]').click()
   await p.locator('[data-locale]').click()
   console.log('Filters, share URL, repositories, back, save/reload/remove, English dark mode: passed')
-  const second = expected.find(i => i.id !== selected.id) || selected
+  const second = expected.find(i => i.id !== selected.id && i.events?.length) || expected.find(i => i.id !== selected.id) || selected
   await p.setViewportSize({ width:390, height:844 })
   await p.goto(url)
   await entries.first().waitFor()
@@ -148,13 +188,23 @@ try {
   const detail = p.locator('dialog.mobile-detail[open]')
   await detail.waitFor()
   await checkWidth()
-  assert.equal(await detail.locator('.signals li').count(), 3)
+  assert.equal(await detail.locator('.checks > li').count(), 3)
   await p.screenshot({ path:dir + '/mobile-detail.png' })
   await p.keyboard.press('Escape')
   assert.equal(await detail.count(), 0)
   await p.goto(url + '?issue=' + encodeURIComponent(keyOf(second)))
   await detail.waitFor()
   assert.equal(await detail.locator('.primary').getAttribute('href'), second.url)
+  if (second.events?.length) {
+    assert.equal(await detail.locator('.timeline [data-event]').count(), second.events.length)
+    await p.screenshot({ path:dir + '/mobile-timeline.png' })
+  }
+  await p.goto(url+'?practice=1&state=recommended')
+  await practice.waitFor()
+  assert.equal(await practice.getAttribute('aria-checked'), 'true')
+  await expand()
+  assert.equal(await entries.count(), coding.length)
+  await checkWidth()
   console.log('Mobile: detail, keyboard, deep link #' + second.number)
   const stale = await context.newPage()
   stale.on('pageerror', err => errors.push(err.message))

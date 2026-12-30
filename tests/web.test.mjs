@@ -1,6 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { visibleIssue, filterIssues, sortIssues, defaults, validateSnapshot, parseRoute, shareable, issueName, readSaved } from '../utils/issues.ts'
+import {
+  applyFilters, eventLabels, issueGroups, mentionedFile, isPractice, workLabel, workLabels, visibleIssue,
+  filterIssues, sortIssues, defaults, validateSnapshot, parseRoute, shareable, issueName, readSaved
+} from '../utils/issues.ts'
+import { translate } from '../utils/locale.ts'
 
 const stamp = '2026-10-01T01:00:00Z'
 const baseTime = Date.parse(stamp)
@@ -90,9 +94,102 @@ test('A07 推荐遵循先状态、后入门/复现依据，同仓交错且纯时
   assert.deepEqual(rows.map(i => i.number),[4,3,2,5,1])
 })
 
+test('Task hints come only from source filenames in the public excerpt', () => {
+  assert.equal(mentionedFile({excerpt:'See tests/cli_test.py:45 for the expected output'}), 'tests/cli_test.py')
+  assert.equal(mentionedFile({excerpt:'No file was specified.'}), undefined)
+  assert.equal(mentionedFile({excerpt:'Visit https://example.com/file.js or read docs.md'}), undefined)
+  assert.equal(mentionedFile({excerpt:'file.js.map'}), undefined)
+})
+
 test('A07 收藏恢复拒绝非 GitHub 地址和无效存储', () => {
   const row = { type:'issue', id:issue.id, url:issue.url, title:issue.title }
   const saved = JSON.stringify([row, { ...row,url:'https://github.com.evil.invalid/test' }, { ...row,url:'javascript:alert(1)' }])
   assert.deepEqual(readSaved(saved),[row])
   assert.deepEqual(readSaved('not json'),[])
+})
+
+test('S10 编程实践按工作内容匹配，旧快照和未知类别不得被当成代码任务', () => {
+  const rows = [...Object.keys(workLabels), undefined].map((work_type, number) => ({
+    ...issue, repo, work_type, number, kind:'Bug'
+  }))
+  const practice = parseRoute('?practice=1&kind=Bug&language=Python')
+  assert.deepEqual(parseRoute(shareable(practice)), practice)
+  assert.deepEqual(filterIssues(rows, practice, baseTime).map(i => i.work_type), ['code','test','tooling'])
+  assert.equal(filterIssues(rows, parseRoute('?work=unknown'), baseTime).length, 2)
+  assert.equal(workLabel(), workLabels.unknown)
+  assert.equal(isPractice(undefined), false)
+  const tooling = applyFilters(practice, { work:'tooling' })
+  assert.equal(tooling.practice, '1')
+  assert.deepEqual(filterIssues(rows, tooling, baseTime).map(i => i.work_type), ['tooling'])
+  const docs = applyFilters(tooling, { work:'docs' })
+  assert.equal(docs.practice, '')
+  assert.deepEqual(applyFilters(docs, { practice:'1' }), practice)
+  assert.deepEqual(parseRoute('?work=content&practice=1'), { ...defaults, work:'content' })
+  assert.deepEqual(parseRoute('?work=toString&practice=0'), defaults)
+})
+
+test('S10 状态优先，同一状态下优先展示编程并交错仓库，纯时间排序不分类型', () => {
+  const rows = [
+    { ...issue, repo, number:6, work_type:'docs', difficulty:'首次贡献' },
+    { ...issue, repo, number:5, work_type:'test' },
+    { ...issue, repo, number:4, work_type:'code' },
+    { ...issue, repo, number:3, work_type:'tooling', repo_id:'r2' },
+    { ...issue, repo, number:2, work_type:'content', status:'confirm' },
+    { ...issue, repo, number:1, work_type:'code', status:'confirm' }
+  ]
+  assert.deepEqual(sortIssues(rows,'recommended').map(i => i.number), [5,3,4,6,1,2])
+  for (const order of ['created','updated']) {
+    assert.deepEqual(sortIssues(rows,order).map(i => i.number), [6,5,4,3,2,1])
+  }
+  const stale = visibleIssue(rows[1], baseTime+37*3600000, 36)
+  assert.equal(stale.status, 'confirm')
+  assert.equal(stale.work_type, 'test')
+  const checks = issue.checks.map(c => c.key === 'comments' ? { ...c, state:'found' } : c)
+  assert.equal(visibleIssue({ ...rows[1], checks }, baseTime, 36).status, 'confirm')
+})
+
+test('S10 模板折叠尊重仓库、状态和工作内容，不改变原始计数或筛选后的独立任务', () => {
+  const template = { ...issue, repo, template_key:'guide', work_type:'content' }
+  const rows = [
+    template, { ...template, id:'i2', repo_id:'r2' }, { ...template, id:'i3', status:'taken' },
+    { ...template, id:'i4', work_type:'docs' }, { ...template, id:'i5', number:5 },
+    { ...template, id:'i6', template_key:null }, { ...template, id:'i7', template_key:null }
+  ]
+  const { groups, membership } = issueGroups(rows)
+  assert.equal(groups.size, 1)
+  assert.deepEqual([...membership.keys()], ['i1','i5'])
+  assert.deepEqual(groups.get(membership.get('i5')), [rows[0], rows[4]])
+  assert.equal(rows.length, 7)
+  const filtered = filterIssues(rows, { ...defaults, q:'#5' }, baseTime)
+  assert.deepEqual(filtered, [rows[4]])
+  assert.equal(issueGroups(filtered).groups.size, 0)
+})
+
+test('S10 快照验证工作类型和限量的 GitHub 事件，双语文案覆盖所有类别', () => {
+  const event = { type:'claim', at:stamp, url:issue.url + '#issuecomment-101' }
+  const meta = { batch_id:'a', generated_at:stamp, ttl_hours:36, issue_count:1 }
+  const validate = patch => validateSnapshot(meta, { batch_id:'a', items:[repo] }, {
+    batch_id:'a', items:[{ ...issue, work_type:'code', template_key:null, events:[event], ...patch }]
+  })
+  assert.deepEqual(validate({}).issues[0].events, [event])
+  const pr = { type:'pr_possible', at:stamp, url:repo.url + '/pull/222' }
+  assert.deepEqual(validate({events:[event,pr]}).issues[0].events, [event,pr])
+  for (const patch of [
+    { work_type:'__proto__' }, { template_key:42 }, { events:null }, { events:Array(9).fill(event) },
+    { events:[{ ...event, type:'other' }] }, { events:[{ ...event, at:'tomorrow' }] },
+    { events:[{ ...event, at:'2026-10-01' }] }, { events:[{ ...event, url:repo.url }] },
+    { events:[event,{ ...pr, at:'2026-01-01T00:00:00Z' }] },
+    { events:[{ ...event, url:repo.url+'/issues/2#issuecomment-101' }] },
+    { events:[{ ...event, url:'https://github.com.evil.invalid/x' }] },
+    { events:[{ ...event, url:'javascript:alert(1)' }] }
+  ]) assert.throws(() => validate(patch))
+  for (const label of Object.values({ ...workLabels, ...eventLabels })) {
+    assert.doesNotMatch(translate(label), /[\u4e00-\u9fff]|Please check the source/)
+  }
+  assert.match(translate('PR #12 可能在处理同一任务，请核实'), /PR #12 may/)
+  assert.match(translate('PR #13 只涉及部分工作，请核实剩余范围'), /PR #13 covers only part/)
+  assert.match(translate('PR #10 提及此任务，关联程度待确认。PR 时间线未查完'), /PR timeline/)
+  assert.match(translate('仓库尚待分诊或设计确认，请先询问维护者'), /Triage/)
+  assert.match(translate('任务说明不足，请先确认具体改动和验收方式'), /acceptance criteria/)
+  assert.match(translate('需要特定设备或前置改动，请先核实开发条件'), /hardware/)
 })

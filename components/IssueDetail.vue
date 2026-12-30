@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ArrowUpRight, BookOpen, Check, CircleHelp, Copy, ExternalLink, GitPullRequest, MessageSquareText, UserRound, ShieldCheck, Info } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, Check, CircleHelp, Copy, ExternalLink, GitPullRequest, History, MessageSquareText, UserRound, ShieldCheck, Info } from 'lucide-vue-next'
 import { usePulseLocale } from '~/utils/locale'
-import type { Row } from '~/utils/issues'
+import { eventLabels, workLabel, type Row } from '~/utils/issues'
 const props = defineProps<{ item: Row, saved: boolean }>()
 defineEmits<{ save: [] }>()
 const { t, text, absolute } = usePulseLocale()
@@ -18,6 +18,10 @@ const next = {
   excluded: () => t('目前不建议投入，试试其他任务。','Please consider another issue.')
 }
 const copied = ref<'ok' | 'error'>()
+function prNumber(url: string) {
+  const number = url.match(/\/pull\/(\d+)$/)?.[1]
+  return number ? ' · #' + number : ''
+}
 async function copyLink() {
   try {
     await navigator.clipboard.writeText(props.item.url)
@@ -47,6 +51,7 @@ async function copyLink() {
       <p v-if="item.excerpt" class="excerpt">{{ item.excerpt }}</p>
       <p v-else class="excerpt">{{ t('原文没有可展示的摘要，请前往 GitHub 查看完整描述。','No excerpt available. Read the full description on GitHub.') }}</p>
       <div class="meta-grid">
+        <div>{{ t('工作内容','Work involved') }}<b>{{ text(workLabel(item.work_type)) }}</b></div>
         <div>{{ t('任务类型','Type') }}<b>{{ text(item.kind) }}</b></div>
         <div>{{ t('难度','Level') }}<b>{{ text(item.difficulty) }}</b></div>
         <div>{{ t('难度依据','Basis') }}<b>{{ text(item.difficulty_reason) }}</b></div>
@@ -59,7 +64,7 @@ async function copyLink() {
       </div>
       <p class="basis" :class="item.status">{{ text(item.reason) }}</p>
       <p v-if="item.warning && item.warning !== item.reason" class="warn">{{ text(item.warning) }}</p>
-      <ul>
+      <ul class="checks">
         <li v-for="part in item.checks" :key="part.key">
           <span class="signal-name"><component :is="signal[part.key].icon" :size="16" />{{ signal[part.key].label() }}</span>
           <span class="signal-value" :class="part.state">
@@ -74,6 +79,18 @@ async function copyLink() {
         <span>{{ t('创建于','Created') }} {{ absolute(item.created_at) }}</span>
         <span>{{ t('更新于','Updated') }} {{ absolute(item.updated_at) }}</span>
       </div>
+    </section>
+    <section v-if="item.events?.length" class="timeline">
+      <h3><History :size="18" />{{ t('参与记录','Participation history') }}</h3>
+      <ol>
+        <li v-for="(event, index) in item.events" :key="index" :data-event="event.type">
+          <time :datetime="event.at" :title="absolute(event.at)">{{ absolute(event.at) }}</time>
+          <a :href="event.url" target="_blank" rel="noopener noreferrer">
+            {{ text(eventLabels[event.type]) }}{{ prNumber(event.url) }} <ExternalLink :size="12"/>
+          </a>
+        </li>
+      </ol>
+      <p class="stamp">{{ t('最多展示 8 条记录，按评论发布或 PR 更新时间排列。部分实现或长期无进展仍需确认。','Up to 8 recent signals by comment date or PR update time. Confirm partial work or inactivity with maintainers.') }}</p>
     </section>
     <footer class="detail-foot">
       <p>{{ next[item.status]() }}</p>
