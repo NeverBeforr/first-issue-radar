@@ -5,3 +5,11 @@
 *.yml text eol=lf
 *.sh text eol=lf
 *.bat text eol=crlf
+*.vue text eol=lf
+*.ts text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.svg text eol=lf
+*.png binary
+*.webp binary
