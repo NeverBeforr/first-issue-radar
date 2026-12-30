@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { X, ExternalLink } from 'lucide-vue-next'
 import { usePulseLocale } from '~/utils/locale'
+import { repositoryUrl } from '~/utils/brand'
 import type { Metadata } from '~/utils/issues'
 defineProps<{ meta?: Metadata }>()
 const { t, absolute } = usePulseLocale()
@@ -27,7 +28,7 @@ defineExpose({ open: () => dialog.value?.showModal() })
         {{ t('成功 '+meta.successful_repos+' 仓，失败 '+(meta.failed_repos ?? 0)+' 仓，跳过 '+(meta.skipped_repos ?? 0)+' 仓。',meta.successful_repos+' repositories refreshed, '+(meta.failed_repos ?? 0)+' failed, '+(meta.skipped_repos ?? 0)+' skipped.') }}
         <span v-if="meta.partial">{{ t('部分来源或标签未完整覆盖。','Some repositories or labels have limited coverage.') }}</span>
       </p>
-      <p><a href="https://github.com/NeverBeforr/pulse/issues/new" rel="noopener noreferrer" target="_blank">{{ t('建议收录新仓库','Suggest a repository') }} <ExternalLink :size="13"/></a> · <a href="https://github.com/NeverBeforr/pulse" target="_blank" rel="noopener noreferrer">{{ t('项目源码','Source code') }}</a></p>
+      <p><a :href="repositoryUrl + '/issues/new'" rel="noopener noreferrer" target="_blank">{{ t('建议收录新仓库','Suggest a repository') }} <ExternalLink :size="13"/></a> · <a :href="repositoryUrl" target="_blank" rel="noopener noreferrer">{{ t('项目源码','Source code') }}</a></p>
       <p>{{ t('参考','Based on') }} <a href="https://github.com/DeepSourceCorp/good-first-issue" target="_blank" rel="noopener noreferrer">Good First Issue</a> · <a href="/LICENSE.txt" target="_blank" rel="noopener noreferrer">{{ t('MIT 许可','MIT license') }}</a></p>
     </section>
   </dialog>
