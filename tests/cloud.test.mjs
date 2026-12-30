@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { onRequestGet } from '../functions/api/snapshot.js'
+import { onRequestGet as current } from '../functions/api/v2/snapshot.js'
 import { loadSnapshot } from '../utils/issues.ts'
 
 const sample = {
@@ -25,6 +26,20 @@ test('Pages always requests a single fixed public URL and returns a safe error o
   assert.equal((await onRequestGet()).status, 503)
   fetch.mock.mockImplementation(async () => new Response('unavailable', {status: 404}))
   assert.equal((await onRequestGet()).status, 503)
+  assert.equal((await current()).status, 503)
+})
+
+test('Both endpoints read one current batch, older viewers get only familiar fields', async t => {
+  const full = structuredClone(sample)
+  Object.assign(full.issues.items[0], { work_type: 'code', template_key: null, events: [] })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(full))
+  assert.deepEqual(await (await current()).json(), full)
+  const projected = await onRequestGet()
+  assert.equal(projected.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await projected.json(), sample)
+  assert.equal(fetch.mock.calls.length, 2)
+  fetch.mock.mockImplementation(async () => new Response('<html>'))
+  assert.equal((await onRequestGet()).status, 503)
 })
 
 test('A → B → 503: never resurrect a removed repository from static deployment A', async t => {
@@ -38,7 +53,7 @@ test('A → B → 503: never resurrect a removed repository from static deployme
   const calls = []
   t.mock.method(globalThis, 'fetch', async url => {
     calls.push(url)
-    if (url === '/api/snapshot') {
+    if (url === '/api/v2/snapshot') {
       return response ? Response.json(response) : new Response('down', {status:503})
     }
     return Response.json(sample[url.slice(6, -5)])
@@ -50,5 +65,5 @@ test('A → B → 503: never resurrect a removed repository from static deployme
   await assert.rejects(loadSnapshot())
   response = {...sample, metadata:latest.metadata}
   await assert.rejects(loadSnapshot())
-  assert.deepEqual(calls, Array(3).fill('/api/snapshot'))
+  assert.deepEqual(calls, Array(3).fill('/api/v2/snapshot'))
 })

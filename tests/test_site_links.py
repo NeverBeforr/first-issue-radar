@@ -37,7 +37,7 @@ class SiteLinks(unittest.TestCase):
         self.assertEqual(pkg["version"], lock["packages"][""]["version"])
         self.assertEqual(pkg["homepage"], SITE + "/")
         self.assertIn(f"siteUrl = '{SITE}'", read("utils/brand.ts"))
-        self.assertEqual(serve_release.SOURCES[0], SITE + "/api/snapshot")
+        self.assertEqual(serve_release.SOURCES[0], SITE + "/api/v2/snapshot")
         self.assertIn(SITE + "/", release.GUIDE)
         self.assertNotIn("pulse-oss.pages.dev", release.GUIDE)
 
@@ -45,7 +45,8 @@ class SiteLinks(unittest.TestCase):
         self.assertEqual(read("legacy-pages/_redirects").strip(), f"/* {SITE}/:splat 302")
         routes = json.loads(read("legacy-pages/_routes.json"))
         self.assertEqual(routes, json.loads(read("public/_routes.json")))
-        self.assertEqual(routes["include"], ["/api/snapshot"])
+        self.assertEqual(routes["include"], ["/api/snapshot", "/api/v2/snapshot"])
+        self.assertTrue((ROOT / "functions/api/v2/snapshot.js").is_file())
         self.assertEqual(routes["exclude"], [])
         self.assertTrue((ROOT / "functions/api/snapshot.js").is_file())
         self.assertFalse((ROOT / "public/_redirects").exists())
