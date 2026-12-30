@@ -10,11 +10,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "public/data"
 NAMES = ("metadata", "repositories", "issues")
 ISSUE_KEYS = set("id repo_id number title url excerpt labels updated_at created_at comments_count "
-                 "stale_source has_repro checked_at complete status reason checks kind difficulty difficulty_reason".split())
+                 "stale_source has_repro checked_at complete status reason checks kind difficulty difficulty_reason "
+                 "work_type template_key events".split())
 REPO_KEYS = set("id full_name url last_maintained_at maintenance_url refresh_status description area "
                 "language stars pushed_at contributing_url source candidate_count truncated_labels "
                 "issue_count recommended_count".split())
 CHECK_KEYS = {"key", "state", "detail", "url"}
+WORK_TYPES = {"code", "test", "tooling", "docs", "content", "unknown"}
+EVENT_TYPES = set("inquiry intent claim confirmed progress withdraw release resolution partial "
+                  "pr_open pr_draft pr_reference pr_possible pr_merged pr_closed silent".split())
+REPO_URL = r"https://github\.com/[A-Za-z0-9-]+/(?!\.\.?/)[A-Za-z0-9_.-]+"
+PR_URL = re.compile(REPO_URL + r"/pull/[1-9]\d*")
 META_KEYS = set("schema_version batch_id generated_at last_success_at ttl_hours issue_count checked_count "
                 "candidate_count selected_count configured_repos repository_count successful_repos failed_repos "
                 "stale_repos skipped_repos counts truncated_labels partial restored_from new_count "
@@ -28,6 +34,42 @@ UNSAFE = re.compile(
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def validate_evidence(issue):
+    """Shared by the local collector, release archive and public refresh gate."""
+    require(set(issue) <= ISSUE_KEYS, "Unapproved issue field")
+    require(re.fullmatch(REPO_URL + r"/issues/[1-9]\d*", issue["url"]), "Invalid issue link")
+    comment = re.compile(re.escape(issue["url"]) + r"#issuecomment-[1-9]\d*")
+    checks = issue["checks"]
+    require(len(checks) == 3 and {c["key"] for c in checks} == {"assignee", "comments", "pr"}, "Missing signals")
+    for check in checks:
+        require(set(check) <= CHECK_KEYS and check["state"] in ("clear", "found", "unknown")
+                and isinstance(check.get("detail", ""), str), "Invalid signal")
+        url = check.get("url")
+        if url is not None:
+            require(isinstance(url, str) and (url == issue["url"] or comment.fullmatch(url)
+                                             or PR_URL.fullmatch(url)), "Invalid signal link")
+    if issue["status"] == "recommended":
+        require(issue["complete"] and not issue.get("stale_source")
+                and all(c["state"] == "clear" for c in checks), "Unsafe recommendation")
+    # Old v2 batches lack all three fields and can still be restored.
+    work = issue.get("work_type", "unknown")
+    require(isinstance(work, str) and work in WORK_TYPES, "Invalid work type")
+    key = issue.get("template_key")
+    if key is not None:
+        require(work in ("docs", "content", "code", "test") and isinstance(key, str)
+                and re.fullmatch(work + "-[a-f0-9]{12}", key), "Invalid template key")
+    events = issue.get("events", [])
+    require(isinstance(events, list) and len(events) <= 8, "Invalid timeline")
+    for event in events:
+        require(isinstance(event, dict) and set(event) == {"type", "at", "url"}, "Invalid event fields")
+        kind, at, url = event["type"], event["at"], event["url"]
+        require(isinstance(kind, str) and kind in EVENT_TYPES, "Invalid event type")
+        require(isinstance(url, str) and (comment.fullmatch(url) or PR_URL.fullmatch(url)), "Invalid event link")
+        require(isinstance(at, str) and re.fullmatch(
+            r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|\+00:00)", at), "Invalid event timestamp")
+        datetime.fromisoformat(at.replace("Z", "+00:00"))
 
 
 def validate(data, *, publishing=False):
@@ -53,12 +95,8 @@ def validate(data, *, publishing=False):
         require(set(r) <= REPO_KEYS and r["url"] == "https://github.com/" + r["full_name"], "Bad repository")
         require(r["issue_count"] == sum(i["repo_id"] == r["id"] for i in issues), "Bad repository totals")
     for i in issues:
-        require(set(i) <= ISSUE_KEYS and i["url"] == f"{owners[i['repo_id']]}/issues/{i['number']}", "Bad issue")
-        require({c["key"] for c in i["checks"]} == {"assignee","comments","pr"}, "Missing signals")
-        require(all(set(c) <= CHECK_KEYS for c in i["checks"]), "Unapproved evidence field")
-        if i["status"] == "recommended":
-            require(i["complete"] and not i.get("stale_source")
-                    and all(c["state"] != "unknown" for c in i["checks"]), "Unsafe recommendation")
+        require(i["url"] == f"{owners[i['repo_id']]}/issues/{i['number']}", "Bad issue")
+        validate_evidence(i)
     require(not UNSAFE.search(json.dumps(data, ensure_ascii=False)), "Sensitive text detected; not publishing")
     return data
 

@@ -5,8 +5,10 @@ from datetime import datetime, timezone
 import re
 from uuid import uuid4
 
+from scripts.snapshot import validate_evidence
+
 from .github import FetchError, Unavailable
-from .snapshot import collect
+from .snapshot import RepoScan, collect
 
 
 def _url(address):
@@ -40,12 +42,9 @@ def validate(data):
     for item in issues:
         r = repos[item["repo_id"]]
         if (not item["title"] or item["url"] != f"{r['url']}/issues/{item['number']}"
-                or len(item["checks"]) != 3 or any(not _url(x.get("url")) for x in item["checks"])
-                or {x["key"] for x in item["checks"]} != {"assignee", "comments", "pr"}
-                or item["status"] not in {"recommended", "taken", "confirm", "excluded"}
-                or item["status"] == "recommended" and (not item["complete"]
-                    or item.get("stale_source") or any(c["state"] == "unknown" for c in item["checks"]))):
+                or item["status"] not in {"recommended", "taken", "confirm", "excluded"}):
             raise ValueError("快照校验失败")
+        validate_evidence(item)
     return data
 
 
@@ -109,15 +108,45 @@ def combine(results, previous=None, restored_from="cold"):
 
 
 def refresh(config, previous, source):
-    def fetch(name):
-        cfg = dict(config, repository=name, area=config["repositories"][name],
-                   detail_limit=config.get("detail_overrides", {}).get(name, config["detail_limit"]))
+    names = list(config["repositories"])
+    budget = config.get("daily_budget", 500)
+    per_repo = config.get("max_details_per_repo", 30)
+    step = config.get("batch_size", 5)
+    if not names or budget < len(names) or not 1 <= per_repo <= 100 or not 1 <= step <= 100:
+        raise ValueError("核查预算必须覆盖所有仓库，且单仓上限与递补批次须在 1 至 100 之间。")
+    results = {}
+
+    def fetch(task):
+        name, limit = task
         try:
+            if name in results:
+                return results[name].advance(limit)
+            cfg = dict(config, repository=name, area=config["repositories"][name], detail_limit=limit)
             return collect(cfg)
         except (FetchError, KeyError, ValueError, TypeError) as exc:
             print(name, type(exc).__name__, flush=True)
             return exc
 
-    names = list(config["repositories"])
+    # 每仓先取一批。首批未用完的名额回到共享预算，失败按已预留名额计费。
+    plan = {name: min(per_repo, budget // len(names),
+                      config.get("detail_overrides", {}).get(name, config["detail_limit"]))
+            for name in names}
     with ThreadPoolExecutor(max_workers=3) as pool:
-        return combine(dict(zip(names, pool.map(fetch, names))), previous, source)
+        results.update(zip(plan, pool.map(fetch, plan.items())))
+        for name, result in results.items():
+            budget -= result.scope["selected_count"] if isinstance(result, RepoScan) else plan[name]
+        while budget > 0:
+            # 先补技术任务少的仓库；每轮每仓最多一次。先分配再并发，顺序与网速无关。
+            queue = [n for n in names if isinstance(results[n], RepoScan) and results[n].remaining(config) > 0]
+            if not queue:
+                break
+            queue.sort(key=lambda n: (results[n].practice_count, results[n].scope["selected_count"]))
+            plan = {}
+            for name in queue:
+                count = min(step, results[name].remaining(config), budget)
+                plan[name] = count
+                budget -= count
+                if not budget:
+                    break
+            results.update(zip(plan, pool.map(fetch, plan.items())))
+    return combine(results, previous, source)

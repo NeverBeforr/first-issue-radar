@@ -1,0 +1,171 @@
+"""Replay public conversation signals. Participant keys are private to this call."""
+from datetime import datetime, timedelta
+import re
+
+MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
+# Do not treat quoted text, code examples or bots' templates as active claims.
+def clean(text):
+    text = re.sub(r"(?s)<!--.*?-->|(?:\x60{3}|~~~).*?(?:\x60{3}|~~~|$)|\x60[^\n\x60]*\x60", "", text)
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(">")).replace("’", "'").lower()
+
+
+def event(kind, at, url):
+    return {"type": kind, "at": at, "url": url}
+
+
+def timeline(events, now):
+    """Keep a short ordered list of links, never a name, message or inferred timestamp."""
+    rows = []
+    for e in events:
+        if not e["at"] or not re.fullmatch(
+            r"https://github\.com/[\w.-]+/[\w.-]+/(?:issues/\d+#issuecomment-\d+|pull/\d+)", e["url"] or ""
+        ):
+            continue
+        try:
+            stamp = datetime.fromisoformat(e["at"].replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if stamp.tzinfo:
+            rows.append((stamp, e))
+    rows.sort(key=lambda x: x[0])
+    if rows and rows[-1][1]["type"] in {"intent", "claim", "progress", "confirmed", "pr_open", "pr_draft"}:
+        stamp, last = rows[-1]
+        if now - stamp > timedelta(days=90):
+            rows.append((stamp, event("silent", last["at"], last["url"])))
+    return [e for _, e in rows[-8:]]
+
+
+_RELEASE = re.compile(
+    r"\b(?:unassigned @[\w-]+|up for grabs|open (?:to|for) (?:others|anyone)|"
+    r"(?:anyone|someone else) (?:can|may) (?:take|work on)|reopened for contributions)\b|"
+    r"已(?:取消分配|释放)|重新开放认领"
+)
+_CONFIRM = re.compile(
+    r"\b(?:assigned (?:(?:this(?: issue)?|it) )?to @[\w-]+|assigned (?:(?:this(?: issue)?|it) to )?you|"
+    r"you (?:can|may) (?:take (?:it|this)|work on (?:it|this))|it's yours)\b|已分配给|交给你了"
+)
+_HESITATION = re.compile(r"[?？]|\b(?:not|never|no longer|\w+n't|cannot)\b|暂不|并未|没有")
+_WITHDRAW = re.compile(
+    r"\b(?:unassign|step(?:ping)? down|no longer (?:able to )?work|"
+    r"(?:i|we) (?:cannot|can't|won't|am unable to) (?:continue|work|finish)|"
+    r"feel free to take over|(?:i|we) (?:ran out of|don't have) time)\b|退出任务|放弃认领|我.{0,6}没时间"
+)
+_CLAIM = re.compile(
+    r"\b(?:assign (?:one|this(?: issue)?|it) to me|assign me|assign to me|can i be assigned|"
+    r"please assign (?:this|it)|happy to be assigned)\b|(?:^|\s)/(?:assign|claim|take)\b|分配给我"
+)
+_PROGRESS = re.compile(
+    r"\b(?:i|we)(?:'ve| have| already| just| now| am| are|'m)* "
+    r"(?:started (?:to )?(?:work(?:ing)?|implementing|on|fixing)|"
+    r"implemented(?! (?:a |another )(?:new )?attempt to (?:generate|reproduce) the error)|finished|"
+    r"(?:currently )?working on(?! multiple (?:\w+ ){0,2}servers?\b| (?:a |the )?(?:gsoc|proposal|"
+    r"reproducible example|reproducer|reproduction)\b)|got a (?:working )?(?:fix|implementation)|"
+    r"a working implementation|opened (?:a |my )?pr|submitted (?:a |my )?pr|"
+    r"will (?:send|open|submit) (?:a |my )?(?:patch|pull request|pr))\b|"
+    r"(?:^|\n)\s*(?:already )?working on (?:it|this)\b|"
+    r"\b(?:prepared a fix|a pull request will be submitted)\b|"
+    r"我.{0,10}(?:在做|已(?:经)?.{0,8}(?:实现|完成|提交|修复)|正在(?:处理|开发|修改))"
+)
+_INTENT = re.compile(
+    r"\b(?:i|we)(?:'d like to|'ll| want to| will| would like to| can| am going to|'d love to)? "
+    r"(?:work on|(?:take|handle|fix|implement) (?:this|it)|claim|tackle|pick (?:up|this up)|give (?:it|this) a try|take a look)\b|"
+    r"\b(?:can|may|could) i (?:work|take|try|pick|help|add|fix|implement|investigate)|"
+    r"\b(?:taking|claiming) (?:this|it)\b|\b(?:i|we)(?:'d| would) be interested in (?:investigating|working|fixing)\b|"
+    r"\b(?:i|we)(?:'d like to| would like to|'ll| will) (?:investigate|start by reproducing|address this)\b|"
+    r"\b(?:i|we)(?:'d| would) (?:love|like) to (?:contribute|help)|"
+    r"\b(?:i am|i'm) interested in (?:working|taking|contributing)|"
+    r"\b(?:opened|submitted|created|raised) (?:a |my )?(?:pr|pull request)\b|"
+    r"我来|我能做|我想参与|我.{0,4}(?:认领|接手|试试)|^认领"
+)
+_INQUIRY = re.compile(r"\b(?:is (?:anyone|someone) working on|is this (?:still )?(?:open|available|assigned))\b|有人.{0,4}(?:做|认领|接手)")
+_STOP = re.compile(r"\b(?:not|no longer) accepting (?:contributions|pull requests|prs)\b|不再接受贡献")
+_UNCERTAIN = re.compile(
+    r"\b(?:can(?:no|'?)t reproduce|not reproducible|doesn't seem reproducible|not repro|good to close the bug|"
+    r"(?:likely|already|possibly) (?:fixed|resolved|addressed))\b|无法复现|可能已修复"
+)
+_PARTIAL = re.compile(r"\b(?:partially (?:fixed|addressed|implemented)|partial fix|part [1-9] of #)\b|部分(?:实现|修复)")
+
+
+def replay(comments):
+    confirmed, pending, active, history = {}, {}, set(), []
+    stopped = uncertainty = released = None
+    previous = None
+    for idx, c in enumerate(sorted(comments, key=lambda c: c["created_at"])):
+        user = c.get("user") or {}
+        handle = (user.get("login") or "").lower()
+        if user.get("type") == "Bot" or handle.endswith("[bot]"):
+            continue
+        text, url = clean(c["body"]), c["html_url"]
+        who = handle or f"?{idx}"
+        owner = c["author_association"] in MAINTAINERS
+        mentions = re.findall(r"(?<!\w)@([\w-]+)", text)
+        release = _RELEASE.search(text)
+        unquoted = _RELEASE.sub(" ", text)
+        signal = next((name for name, pattern in (("withdraw", _WITHDRAW), ("progress", _PROGRESS),
+                                                   ("claim", _CLAIM), ("intent", _INTENT))
+                       if pattern.search(unquoted)), None)
+        if owner and _STOP.search(text):
+            stopped, signal = url, "resolution"
+        elif _UNCERTAIN.search(text) or _PARTIAL.search(text):
+            uncertainty = ("partial" if _PARTIAL.search(text) else "resolution", url)
+            signal = signal or uncertainty[0]
+        elif (owner and _CONFIRM.search(text) and not _HESITATION.search(text)
+              and not re.search(r"\bto (?:another|a different) (?:issue|task)\b", text)):
+            target = mentions[-1] if len(mentions) == 1 else previous if not mentions else None
+            if target is None:
+                target = f"?assigned{idx}"
+            confirmed[target] = url
+            pending.pop(target, None)
+            active.add(target)
+            signal = "confirmed"
+        elif not owner and _CONFIRM.search(text) and not signal:
+            # A contributor may be reporting another person's assignment, not granting it.
+            signal = "intent"
+        elif release and not signal:
+            if owner and not _HESITATION.search(text):
+                if mentions:
+                    for target in mentions:
+                        confirmed.pop(target, None)
+                        pending.pop(target, None)
+                        active.discard(target)
+                else:
+                    confirmed.clear()
+                    pending.clear()
+                    active.clear()
+                    stopped = uncertainty = previous = None
+                released, signal = url, "release"
+            else:
+                signal = "intent"
+        elif not signal and _INQUIRY.search(text):
+            signal = "inquiry"
+
+        if signal in ("claim", "intent", "progress"):
+            pending[who] = url
+            active.add(who)
+            previous = who
+        elif signal == "withdraw":
+            # An unrelated contributor's withdrawal cannot release a confirmed participant.
+            if "user" not in c and len(confirmed) == 1:
+                # Legacy input lacked authors entirely. Downgrade, never mark as available.
+                confirmed.clear()
+            confirmed.pop(who, None)
+            active.discard(who)
+            pending[who] = url
+        if signal:
+            history.append(event(signal, c["created_at"], url))
+
+    if stopped:
+        result = ("excluded", "维护者明确暂停接受贡献", stopped)
+    elif confirmed:
+        result = ("taken", "维护者在评论中确认了认领", list(confirmed.values())[-1])
+    elif uncertainty:
+        detail = "评论显示仅完成部分工作，请核实剩余范围" if uncertainty[0] == "partial" else "评论中有无法复现或疑似已修复的反馈，请先核实"
+        result = ("confirm", detail, uncertainty[1])
+    elif pending:
+        result = ("confirm", "评论中有认领或退出信号，请核实最新进展", list(pending.values())[-1])
+    elif released:
+        result = ("clear", "维护者已重新开放认领", released)
+    else:
+        result = ("clear", "已查评论中未识别到认领信号", None)
+    return result, history, active

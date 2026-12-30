@@ -4,7 +4,12 @@ from __future__ import annotations
 import re
 from datetime import datetime, timedelta, timezone
 
-_MAINTAINERS = {"OWNER", "MEMBER", "COLLABORATOR"}
+from .events import MAINTAINERS, replay, timeline
+from .related import scan
+from .work import TECHNICAL, group_key, work_kind
+
+__all__ = ["TECHNICAL", "evaluate", "work_kind"]
+
 _BEGINNER = (
     "first-timers-only", "good first issue", "good-first-issue", "beginner",
     "beginner-friendly", "starter", "easy", "low-hanging-fruit",
@@ -15,35 +20,6 @@ _KINDS = (
     ("示例", r"\b(?:examples?|samples?)\b|示例"),
     ("Bug", r"\b(?:bug|bugfix|regression|fix)\b|缺陷|修复"),
     ("增强", r"\b(?:enhancement|feature|improvement|refactor)\b|增强|改进"),
-)
-
-# 仅识别明确的维护者表态；个人意向、请求和未确认的退出需要人工复核。
-_RELEASE = re.compile(
-    r"\b(?:unassigned|up for grabs|open (?:to|for) (?:others|anyone)|"
-    r"(?:anyone|someone else) (?:can|may) (?:take|work on))\b|已(?:取消分配|释放)|重新开放认领", re.I
-)
-_CONFIRM = re.compile(
-    r"\b(?:assigned (?:this )?to @[\w-]+|assigned (?:this to )?you|"
-    r"you (?:can|may) (?:take (?:it|this)|work on (?:it|this))|it['’]s yours)\b|已分配给|交给你了", re.I
-)
-_HESITATION = re.compile(r"[?？]|\b(?:not|never|isn['’]t|no longer|can['’]t|cannot)\b|暂不|并未", re.I)
-_WITHDRAW = re.compile(r"\b(?:unassign|step(?:ping)? down|no longer (?:able to )?work)\b|退出任务|放弃认领", re.I)
-_INTENT = re.compile(
-    r"\b(?:assign (?:one|this|it) to me|work on (?:an|the) issue)\b|"
-    r"\b(?:assign(?:ed)? (?:me|this|it)|assign to me|working on (?:this|it)|"
-    r"(?:i|we)(?:['’]d like to|['’]ll| want to| will| would like to| can| am going to)? "
-    r"(?:work on|take|claim|tackle|handle|fix|pick up|implement) (?:this|it)|"
-    r"(?:can|may|could) i (?:work|take|try|pick|help|be assigned)|"
-    r"(?:opened|submitted|created|raised) (?:a |my )?(?:pr|pull request)|"
-    r"(?:i|we)['’]ll (?:give (?:it|this) a try|take a look)|"
-    r"(?:i|we)['’]d (?:love|like) to (?:contribute|help)|"
-    r"(?:i am|i['’]m) interested in (?:working|taking|contributing))\b|"
-    r"(?:^|\s)/(?:assign|unassign|claim|take)\b|认领|我来|分配给我|我能做|我想参与", re.I
-)
-_STOP = re.compile(r"\b(?:not|no longer) accepting (?:contributions|pull requests|prs)\b|不再接受贡献", re.I)
-_UNCERTAIN = re.compile(
-    r"\b(?:can(?:no|['’])t reproduce|not reproducible|doesn['’]t seem reproducible|"
-    r"(?:likely|already|possibly) (?:fixed|resolved))\b|无法复现|可能已修复", re.I
 )
 
 
@@ -64,69 +40,13 @@ def _classify(issue):
     return kind, "暂未判断", "没有明确的入门标签"
 
 
-def _comment_signal(comments):
-    confirmed = pending = released = uncertainty = None
-    for comment in sorted(comments, key=lambda c: c["created_at"]):
-        if (comment.get("user") or {}).get("type") == "Bot":
-            continue
-        # 忽略引用块，避免把维护者引用别人的认领当成确认。
-        text = "\n".join(line for line in comment["body"].splitlines() if not line.lstrip().startswith(">"))
-        url = comment["html_url"]
-        owner = comment["author_association"] in _MAINTAINERS
-        if owner and _STOP.search(text):
-            return "excluded", "维护者明确暂停接受贡献", url
-        if _UNCERTAIN.search(text):
-            uncertainty = url
-        release = _RELEASE.search(text)
-        if release and _INTENT.search(_RELEASE.sub(" ", text)):
-            # “保持未指派”可以与明确的参与意向同时出现，不能据此清空认领。
-            pending = url
-        elif release or _CONFIRM.search(text):
-            if not owner or _HESITATION.search(text):
-                pending = url
-            elif _CONFIRM.search(text):
-                confirmed = url
-            else:
-                confirmed = pending = None
-                released = url
-        elif _WITHDRAW.search(text):
-            # 尚无正式释放证据。若仍有负责人或处理中的 PR，状态仍为有人参与。
-            confirmed, pending = None, url
-        elif _INTENT.search(text):
-            pending = url
-    if confirmed:
-        return "taken", "维护者在评论中确认了认领", confirmed
-    if uncertainty:
-        return "confirm", "评论中有无法复现或疑似已修复的反馈，请先核实", uncertainty
-    if pending:
-        return "confirm", "评论中有认领或退出信号，请核实最新进展", pending
-    if released:
-        return "clear", "维护者已重新开放认领", released
-    return "clear", "已查评论中未识别到认领信号", None
-
-
-def _pr_signal(pulls):
-    for pr in pulls:
-        if pr["direct"] and pr["state"] == "open":
-            draft = "草稿 " if pr["draft"] else ""
-            return "taken", f"已有{draft}PR #{pr['number']} 正在处理", pr["html_url"]
-    for pr in pulls:
-        if pr["merged_at"]:
-            return "confirm", f"PR #{pr['number']} 已合并，覆盖范围待确认", pr["html_url"]
-        if pr["state"] == "open":
-            return "confirm", f"PR #{pr['number']} 提及此任务，关联程度待确认", pr["html_url"]
-    if pulls:
-        return "clear", "相关 PR 已关闭且未合并", pulls[0]["html_url"]
-    return "clear", "未发现关联的开放 PR", None
-
-
 def _confirmed_fix(issue, comments, pulls):
     """仅合并无法证明问题解决。只认同仓库、维护者明确确认的完整修复。"""
     prefix = issue["html_url"].split("/issues/")[0] + "/pull/"
     fixes = {str(pr["number"]) for pr in pulls if pr["merged_at"] and pr["direct"]
              and pr["html_url"] == prefix + str(pr["number"])}
     for c in comments:
-        if c["author_association"] not in _MAINTAINERS or (c.get("user") or {}).get("type") == "Bot":
+        if c["author_association"] not in MAINTAINERS or (c.get("user") or {}).get("type") == "Bot":
             continue
         match = re.fullmatch(r"\s*(?:this (?:issue|bug) (?:is|was) (?:fully |completely )?"
                              r"(?:fixed|resolved) (?:by|in)|本问题已完整修复于)\s*#(\d+)[.!。]?\s*",
@@ -151,7 +71,7 @@ def _check(key, signal, gap):
     return result
 
 
-def evaluate(issue, comments, pulls, gaps, *, checked_at=None, now=None):
+def evaluate(issue, comments, pulls, gaps, *, recent_prs=(), checked_at=None, now=None):
     """默认核查当前 API 结果。重评旧记录可传入带时区的核查时刻和当前时刻。"""
     gaps = list(gaps)
     if checked_at is not None:
@@ -166,8 +86,11 @@ def evaluate(issue, comments, pulls, gaps, *, checked_at=None, now=None):
         if issue.get("assignees") is None:
             gaps.append("负责人未查完")
 
-    claim = _confirmed_fix(issue, comments, pulls) or _comment_signal(comments)
-    pull = _pr_signal(pulls)
+    work = work_kind(issue["title"], issue["labels"], issue.get("body") or "")
+    claim, history, active = replay(comments)
+    claim = _confirmed_fix(issue, comments, pulls) or claim
+    pull, pr_history = scan(issue, pulls, recent_prs, active)
+    events = timeline(history + pr_history, now or datetime.now(timezone.utc))
     checks = []
     for key, signal, pattern in (
         ("assignee", assignment, "负责人|指派"),
@@ -199,6 +122,9 @@ def evaluate(issue, comments, pulls, gaps, *, checked_at=None, now=None):
         status, reason = "confirm", "仓库标签显示正在开发或审查，请先确认进度"
     elif any(t["name"].casefold() == "waiting for: demand" for t in issue["labels"]):
         status, reason = "confirm", "等待需求确认，请先咨询维护者"
+    elif any(re.search(r"\b(?:needs[- ](?:triage|design)|bot-needs-human|blocked|on hold)\b", t["name"], re.I)
+             for t in issue["labels"]):
+        status, reason = "confirm", "仓库尚待分诊或设计确认，请先询问维护者"
     elif difficulty not in ("首次贡献", "入门"):
         status, reason = "confirm", f"{basis}，请先确认任务难度"
     else:
@@ -206,4 +132,5 @@ def evaluate(issue, comments, pulls, gaps, *, checked_at=None, now=None):
     if gaps and status in ("excluded", "taken"):
         reason += f"。{gaps[0]}"
     return {"status": status, "reason": reason, "checks": checks,
-            "kind": kind, "difficulty": difficulty, "difficulty_reason": basis}
+            "kind": kind, "difficulty": difficulty, "difficulty_reason": basis,
+            "work_type": work, "template_key": group_key(work, issue["title"]), "events": events}

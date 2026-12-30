@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from collector.__main__ import persist, restore, save
 from collector.batch import combine, refresh, validate
-from collector.github import FetchError, Unavailable, discover
+from collector.github import FetchError, Unavailable, discover, recent_prs
 from collector.snapshot import collect, excerpt, inspect_node, repository_info
 
 STAMP = "2026-12-12T10:00:00Z"
@@ -47,6 +47,77 @@ def listing(*ids, more=False):
 
 
 class CollectorTests(unittest.TestCase):
+    def test_prescreen_orders_before_detail_but_never_decides_occupancy(self):
+        def candidate(id_, title, *, pr=None, assigned=False):
+            prs = conn({"state": pr}) if pr else conn()
+            return dict(id=id_, title=title, matches=["beginner"], assignees={"totalCount": int(assigned)},
+                        closedByPullRequestsReferences=prs)
+
+        rows = [candidate("busy", "Add tests", pr="OPEN"), candidate("assigned", "Fix bug", assigned=True),
+                candidate("words", "Add translations"), candidate("guide", "Update docs"),
+                candidate("unknown", "Do something"), candidate("merged", "Fix bug", pr="MERGED"),
+                candidate("tests", "Add unit tests")]
+        with patch("collector.snapshot.discover", return_value=(SOURCE, rows, [])), \
+                patch("collector.snapshot.repository_info", return_value=REPO.copy()), \
+                patch("collector.snapshot.recent_prs", return_value=[]), \
+                patch("collector.snapshot.details", return_value=[]) as details:
+            _, _, scope = collect(dict(CONFIG, detail_limit=3))
+        details.assert_called_once_with(["merged", "tests", "unknown"])
+        self.assertEqual(scope["candidate_count"], 7)
+        self.assertEqual(scope["selected_count"], 3)
+
+    def test_recent_pull_recheck_never_exports_author_or_source_text(self):
+        candidate = dict(id="ia", title="Add tests")
+        pr = dict(state="OPEN", title="Fix regression", body="Fixes #42\nprivate-pr-body",
+                  author={"login": "private-author"}, updatedAt=STAMP, number=43,
+                  isDraft=False, url=REPO["url"] + "/pull/43")
+        with patch("collector.snapshot.discover", return_value=(SOURCE, [candidate], [])), \
+                patch("collector.snapshot.repository_info", return_value=REPO.copy()), \
+                patch("collector.snapshot.details", return_value=[item()]), \
+                patch("collector.snapshot.recent_prs", return_value=[pr]) as recent:
+            data = combine({CONFIG["repository"]: collect(CONFIG)})
+        row = data["issues.json"]["items"][0]
+        recent.assert_called_once()
+        self.assertEqual(row["status"], "taken")
+        self.assertIn(pr["url"], [e["url"] for e in row["events"]])
+        self.assertNotIn("private-author", json.dumps(data))
+        self.assertNotIn("private-pr-body", json.dumps(data))
+
+    def test_repeated_templates_and_non_green_candidates_do_not_spend_topup_budget(self):
+        candidates = [
+            dict(id="one", title="Missing translations for French"),
+            dict(id="two", title="Missing translations for Greek"),
+            dict(id="three", title="Update docs"),
+            dict(id="old", title="Implement feature", updatedAt="2020-01-01T00:00:00Z"),
+            dict(id="long", title="Implement feature", comments={"totalCount": 61}),
+            dict(id="help", title="Add tests", matches=["help wanted"]),
+            dict(id="maybe", title="Consider a change", matches=["beginner"]),
+        ]
+        with patch("collector.snapshot.discover", return_value=(SOURCE, candidates, [])), \
+                patch("collector.snapshot.repository_info", return_value=REPO.copy()), \
+                patch("collector.snapshot.recent_prs", return_value=[]), \
+                patch("collector.snapshot.details", return_value=[]) as details:
+            scan = collect(dict(CONFIG, detail_limit=3))
+        details.assert_called_once_with(["maybe", "one", "three"])
+        self.assertEqual(scan.remaining(CONFIG), 0)
+
+    def test_recent_pr_lookup_failure_is_a_gap_and_visibility_change_discards_source(self):
+        with patch("collector.snapshot.discover", return_value=(SOURCE, [{"id": "ia"}], [])), \
+                patch("collector.snapshot.repository_info", return_value=REPO.copy()), \
+                patch("collector.snapshot.details", return_value=[item()]), \
+                patch("collector.snapshot.recent_prs", side_effect=[FetchError(), Unavailable()]):
+            _, rows, _ = collect(CONFIG)
+            self.assertEqual(rows[0]["status"], "confirm")
+            self.assertFalse(rows[0]["complete"])
+            self.assertEqual(rows[0]["checks"][2]["state"], "unknown")
+            with self.assertRaises(Unavailable):
+                collect(CONFIG)
+        for fields in (dict(visibility="PRIVATE"), dict(id="changed"), dict(isArchived=True)):
+            with self.subTest(fields=fields), \
+                    patch("collector.github.query", return_value={"repository": dict(SOURCE, **fields)}), \
+                    self.assertRaises(Unavailable):
+                recent_prs(REPO, 100)
+
     def test_pr_artifacts_are_not_issue_candidates(self):
         listing_page = listing("only-issue")
         listing_page["nodes"].extend([
@@ -67,6 +138,21 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(repo["maintenance_url"], message["url"])
         self.assertEqual(repo["last_maintained_at"], message["createdAt"])
         self.assertNotEqual(repo["last_maintained_at"], repo["pushed_at"])
+
+    def test_checklist_only_keeps_unfinished_work_in_the_excerpt(self):
+        data = read(body="- [x] first item\n- [ ] create mock parser\n* [ ] add test cases")
+        self.assertEqual(data["status"], "recommended")
+        self.assertEqual(data["excerpt"], "- create mock parser - add test cases")
+
+    def test_sparse_scope_and_external_prerequisites_are_yellow(self):
+        for body in ("", "refs #123", "For reference: https://example.invalid",
+                     "Requires a physical device to check.",
+                     "Best after other API changes are merged.",
+                     "Should we use dots or should the client add them?"):
+            with self.subTest(body=body):
+                self.assertEqual(read(body=body)["status"], "confirm")
+        self.assertEqual(read(body="Add tests for the parser.")["status"], "recommended")
+        self.assertEqual(read(body="", assignees=conn({"id": "other"}))["status"], "taken")
 
     def test_one_year_old_issue_and_waiting_label_are_not_green(self):
         self.assertEqual(read(updatedAt="2024-10-10T00:00:00Z")["status"], "confirm")
@@ -229,6 +315,48 @@ class MultiRepositoryTests(unittest.TestCase):
         self.assertEqual(stale["checked_at"], STAMP)
         self.assertFalse(stale["complete"])
         self.assertEqual(stale["status"], "confirm")
+
+    def test_topups_share_daily_budget_stop_at_target_and_reuse_pr_list(self):
+        def run(**options):
+            config = dict(self.config, detail_limit=2, batch_size=2, **options)
+            sources = {self.first: SOURCE, self.second: dict(SOURCE, id="repo-b", nameWithOwner=self.second)}
+            pool = {}
+            for name, src in sources.items():
+                pool[name] = [item(id=src["id"] + str(k), number=k, repository=src, title="Add unit tests")
+                              for k in range(1, 9)]
+            nodes = {i["id"]: i for group in pool.values() for i in group}
+
+            def discover_rows(cfg):
+                name = cfg["repository"]
+                return sources[name], pool[name], []
+
+            with patch("collector.snapshot.discover", side_effect=discover_rows), \
+                    patch("collector.snapshot.datetime") as clock, \
+                    patch("collector.snapshot.recent_prs", return_value=[]) as recent, \
+                    patch("collector.snapshot.details", side_effect=lambda ids: [nodes[key] for key in ids]):
+                clock.now.return_value = NOW
+                clock.fromisoformat.side_effect = datetime.fromisoformat
+                data = refresh(config, {}, "cold")
+            self.assertEqual(recent.call_count, 2)
+            actual = [r["issue_count"] for r in data["repositories.json"]["items"]]
+            meta = data["metadata.json"]
+            self.assertEqual(meta["candidate_count"], 16)
+            self.assertEqual(meta["selected_count"], sum(actual))
+            self.assertTrue(meta["partial"])
+            return actual
+
+        self.assertEqual(run(daily_budget=7, max_details_per_repo=6, target_practice=5), [4, 3])
+        self.assertEqual(run(daily_budget=20, max_details_per_repo=6, target_practice=2), [2, 2])
+        self.assertEqual(run(daily_budget=20, max_details_per_repo=3, target_practice=5), [3, 3])
+        self.assertEqual(run(daily_budget=3, max_details_per_repo=3, target_practice=5), [2, 1])
+
+    def test_collector_gate_rejects_unsafe_nested_evidence_before_sqlite(self):
+        data = combine(self.results)
+        data["issues.json"]["items"][0]["events"] = [
+            {"type": "claim", "at": STAMP, "url": REPO["url"] + "/issues/42#issuecomment-5",
+             "login": "not allowed"}]
+        with TemporaryDirectory() as folder, self.assertRaises(ValueError):
+            persist(Path(folder), data)
 
     def test_ineligible_source_never_retains_previous_rows(self):
         prior = {self.first: (REPO, [read()])}
