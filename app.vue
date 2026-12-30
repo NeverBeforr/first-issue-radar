@@ -9,6 +9,7 @@ import {
   shareable, sortIssues, states, visibleIssue, type Row, type Route, type Saved, type Repository
 } from './utils/issues'
 import { usePulseLocale } from './utils/locale'
+import { productName, repositoryUrl, titles } from './utils/brand'
 
 const { locale, t, text, ago, absolute } = usePulseLocale()
 const route = ref({ ...defaults })
@@ -189,21 +190,30 @@ function tick() {
 }
 function resize() { compact.value = window.innerWidth <= 860 }
 function preferences() {
+  const requested = new URL(location.href).searchParams.get('lang')
   try {
     dark.value = localStorage.getItem('pulse.theme') === 'dark'
     locale.value = localStorage.getItem('pulse.locale') === 'en' ? 'en' : 'zh'
     library.value = readSaved(localStorage.getItem('pulse.saved'))
   } catch { blockedStorage.value = true }
+  if (requested === 'en' || requested === 'zh') {
+    locale.value = requested
+    // Consume the README entry language once so a manual switch survives reload.
+    const link = new URL(location.href)
+    link.searchParams.delete('lang')
+    history.replaceState(history.state, '', link)
+    persist('locale', requested)
+  }
 }
 watch(dark, value => {
   document.documentElement.classList.toggle('dark',value)
   persist('theme',value ? 'dark':'light')
 })
-watch(locale, value => {
-  document.documentElement.lang = value === 'en' ? 'en' : 'zh-CN'
-  document.title = t('Pulse · 探索开源任务','Pulse · Explore open issues')
-  persist('locale',value)
-})
+useHead(() => ({
+  title: titles[locale.value],
+  htmlAttrs: { lang: locale.value === 'en' ? 'en' : 'zh-CN' }
+}))
+watch(locale, value => persist('locale',value))
 let timer: ReturnType<typeof setInterval>
 onMounted(async () => {
   preferences()
@@ -228,7 +238,7 @@ onUnmounted(() => {
 <template>
   <header class="top">
     <div class="wrap top-inner">
-      <a href="/" class="brand"><img alt="" src="/pulse.svg" width="34" height="34">Pulse</a>
+      <a href="/" class="brand"><img alt="" src="/pulse.svg" width="34" height="34">{{ productName }}</a>
       <nav :aria-label="t('主导航','Main navigation')">
         <button v-for="link in nav" :key="link.key" :data-nav="link.key"
           :aria-current="route.view === link.key ? 'page' : undefined" @click="switchView(link.key)">
@@ -243,7 +253,7 @@ onUnmounted(() => {
         <button data-theme-toggle :aria-label="dark ? t('切换浅色','Light mode') : t('切换深色','Dark mode')" @click="dark = !dark">
           <Sun v-if="dark" :size="18"/><Moon v-else :size="18"/>
         </button>
-        <a href="https://github.com/NeverBeforr/pulse" target="_blank" rel="noopener noreferrer" aria-label="Pulse GitHub"><Github :size="19"/></a>
+        <a :href="repositoryUrl" target="_blank" rel="noopener noreferrer" :aria-label="productName + ' on GitHub'"><Github :size="19"/></a>
       </div>
     </div>
   </header>
