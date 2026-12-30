@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="https://first-issue-radar.pages.dev/?lang=en&amp;practice=1&amp;state=recommended">コードを書く課題</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=en&amp;state=recommended">おすすめの Issue</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=en&amp;view=repos">リポジトリ一覧</a> &nbsp;·&nbsp;
   <a href="https://github.com/NeverBeforr/first-issue-radar/issues/new">プロジェクトを提案</a> &nbsp;·&nbsp;
@@ -24,6 +25,8 @@
 </div>
 
 修正のプルリクエストが出た後も、Issue に `good first issue` ラベルが残ることがあります。First Issue Radar では、担当者、最近のコメント、関連する PR を元のタイトルと一緒に確認できます。開発環境を準備する前に、まず状況を確かめてみてください。
+
+**コードを書いてみたい方へ。** コード、テスト、開発環境の設定に絞り込み、Recommended を選択すると、確認が必要な課題を一覧から除けます。初期表示では複数のリポジトリを順番に表示します。類似の課題は折りたたまれ、件数には含まれます。参加履歴からコメントと PR を確認できます。各リポジトリで更新の新しい未マージのオープン PR を最大 100 件調べますが、関連付けのない作業を見落とす可能性があります。
 
 [![Issue の一覧と担当者、コメント、関連 PR の確認画面](../assets/issues-en.png)](https://first-issue-radar.pages.dev/?lang=en)
 
@@ -41,7 +44,7 @@
 
 ## 最初の一件を探す
 
-1. **得意な言語から選ぶ。** [Python](https://first-issue-radar.pages.dev/?lang=en&language=Python) や [TypeScript](https://first-issue-radar.pages.dev/?lang=en&language=TypeScript) を選び、分野、作業の種類、難易度、作成日、対応状況で絞り込みます。表示言語はリポジトリの主要言語です。実際の作業は翻訳やテスト、設定変更の場合もあります。
+1. **得意な言語から選ぶ。** [Python](https://first-issue-radar.pages.dev/?lang=en&practice=1&state=recommended&language=Python) や [TypeScript](https://first-issue-radar.pages.dev/?lang=en&practice=1&language=TypeScript) を選び、分野、作業の種類、難易度、作成日、対応状況で絞り込みます。表示言語はリポジトリの主要言語です。実際の作業は翻訳やテスト、設定変更の場合もあります。
 2. **判断の根拠を読む。** カードを開き、担当者、コメント、関連する PR を確認します。Issue の最終更新日時と Radar が確認した時刻は別々に表示されます。
 3. **GitHub で相談する。** 開発環境を用意する前に貢献ガイドと最新のやり取りを読み、必要ならメンテナーに声をかけます。気になる Issue はブラウザに保存でき、絞り込み結果は URL で共有できます。
 

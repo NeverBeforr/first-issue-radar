@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="https://first-issue-radar.pages.dev/?lang=en&amp;practice=1&amp;state=recommended">Coding tasks</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=en&amp;state=recommended">Recommended issues</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=en&amp;view=repos">Browse repositories</a> &nbsp;·&nbsp;
   <a href="https://github.com/NeverBeforr/first-issue-radar/issues/new">Suggest a project</a> &nbsp;·&nbsp;
@@ -24,6 +25,8 @@
 </div>
 
 An issue can still carry the `good first issue` label after a contributor has opened a pull request. First Issue Radar puts the assignee, recent claims and linked PRs beside the original issue, so you can check the evidence before setting up a development environment.
+
+**Find something to build.** Turn on coding practice to show code, automated tests and tooling. Select Recommended to hide uncertain tasks. The default order rotates repositories and folds similar tasks into expandable groups. Counts include folded issues. Check the timeline for recent claims, withdrawals and related PRs. The search covers up to 100 recently updated open PRs per repository and can miss unlinked work.
 
 [![Issue list with assignment, claim and pull request evidence](docs/assets/issues-en.png)](https://first-issue-radar.pages.dev/?lang=en)
 
@@ -41,7 +44,7 @@ An issue can still carry the `good first issue` label after a contributor has op
 
 ## Pick an issue in three steps
 
-1. **Start with a skill.** Try [Python](https://first-issue-radar.pages.dev/?lang=en&language=Python) or [TypeScript](https://first-issue-radar.pages.dev/?lang=en&language=TypeScript). Narrow the list by topic, type, difficulty, date and availability. The language is the repository's primary language. A specific task might involve a translation, a test or a configuration file.
+1. **Start with a skill.** Try [Python](https://first-issue-radar.pages.dev/?lang=en&practice=1&state=recommended&language=Python) or [TypeScript](https://first-issue-radar.pages.dev/?lang=en&practice=1&language=TypeScript). Narrow the list by topic, type, difficulty, date and availability. The language is the repository's primary language. A specific task might involve a translation, a test or a configuration file.
 2. **Read the checks.** Open a card and follow the linked comments and pull requests. Compare the issue's last update with the time Radar checked it.
 3. **Confirm on GitHub.** Read the project's contribution guide and latest discussion. Ask before claiming work. Save the issue in your browser or share the filtered URL with a teammate.
 

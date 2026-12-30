@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="https://first-issue-radar.pages.dev/?lang=zh&amp;practice=1&amp;state=recommended">编程推荐</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=zh&amp;state=recommended">推荐参与</a> &nbsp;·&nbsp;
   <a href="https://first-issue-radar.pages.dev/?lang=zh&amp;view=repos">探索仓库</a> &nbsp;·&nbsp;
   <a href="https://github.com/NeverBeforr/first-issue-radar/issues/new">推荐新项目</a> &nbsp;·&nbsp;
@@ -24,6 +25,8 @@
 </div>
 
 别人已经提交了修复，Issue 却还挂着 `good first issue` 标签。First Issue Radar 把负责人、认领讨论和关联 PR 放在原题旁边，方便你在搭环境之前先核对进展。
+
+**想动手写代码？** 开启「仅看编程实践」，再点「推荐参与」，就能只看代码、自动化测试和工程配置。默认排序轮换显示不同仓库，同模板任务可以展开，计数包含折叠项。详情页的参与记录会列出意向、退出和相关 PR。每仓额外检查最近更新的 100 个开放 PR，仍可能漏掉未关联的工作。
 
 [![任务列表与负责人、认领讨论及关联 PR 的核查依据](../assets/issues-zh.png)](https://first-issue-radar.pages.dev/?lang=zh)
 
@@ -41,7 +44,7 @@
 
 ## 三步找到可以动手的任务
 
-1. **从熟悉的技能开始。** 试试 [Python](https://first-issue-radar.pages.dev/?lang=zh&language=Python) 或 [TypeScript](https://first-issue-radar.pages.dev/?lang=zh&language=TypeScript)，再按方向、任务类型、难度、发布时间和参与状态筛选。语言指仓库主语言，具体工作可能只是翻译、测试或配置。
+1. **从熟悉的技能开始。** 试试 [Python](https://first-issue-radar.pages.dev/?lang=zh&practice=1&state=recommended&language=Python) 或 [TypeScript](https://first-issue-radar.pages.dev/?lang=zh&practice=1&language=TypeScript)，再按方向、任务类型、难度、发布时间和参与状态筛选。语言指仓库主语言，具体工作可能只是翻译、测试或配置。
 2. **查看核查依据。** 点开任务，沿链接阅读认领评论和相关 PR。注意区分原文上次更新与系统最近核查的时间。
 3. **到 GitHub 确认。** 阅读项目的贡献指南和最新讨论，再按约定留言。你可以在当前浏览器收藏任务，或把筛选后的链接发给同伴。
 
