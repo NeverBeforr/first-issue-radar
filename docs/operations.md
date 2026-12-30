@@ -9,7 +9,7 @@
 
 ## 网站与刷新
 
-前端为 Nuxt 静态构建，访客无需 GitHub 或 Cloudflare 账号。Cloudflare Pages 仅将 `/api/snapshot` 交给 [Pages Function](../functions/api/snapshot.js)。它从固定的公开地址读取单个 JSON，不透传请求头、不处理访客输入。部署包排除历史 data 目录，其余请求直接读取静态文件。原站地址 [pulse-oss.pages.dev](https://pulse-oss.pages.dev/) 保持不变，本地预览直接使用三份静态文件。数据分支更新可能受上游和边缘缓存影响，核验时比较批次号。
+前端为 Nuxt 静态构建，访客无需 GitHub 或 Cloudflare 账号。Cloudflare Pages 仅将 `/api/snapshot` 交给 [Pages Function](../functions/api/snapshot.js)。它从固定的公开地址读取单个 JSON，不透传请求头、不处理访客输入。部署包排除历史 data 目录，其余请求直接读取静态文件。主站为 [first-issue-radar.pages.dev](https://first-issue-radar.pages.dev/)，本地预览直接使用三份静态文件。数据分支更新可能受上游和边缘缓存影响，核验时比较批次号。
 
 GitHub Actions [刷新流程](../.github/workflows/refresh.yml) 每天 UTC 00:00（北京时间 08:00）计划执行，也可手动触发。实际时间受 GitHub 调度和限流影响。采集使用平台内置的只读令牌。单独的写入任务只把校验后的快照提交到数据分支，不接收 PR 输入。工作流无需 Cloudflare 密钥，访客端无需 GitHub 密钥。GitHub 对长期无活动的公共仓库可能暂停定时任务。
 
@@ -21,10 +21,22 @@ python scripts/snapshot.py pack snapshot.json
 npm run generate
 python scripts/snapshot.py verify snapshot.json
 python scripts/pages.py
-wrangler pages deploy .output/pages --project-name <你的项目名> --branch main
+wrangler pages deploy .output/pages --project-name first-issue-radar --branch main
 ```
 
 使用 Wrangler 4 和兼容的 Node 版本，在项目根目录部署，以便打包 functions 目录。每次更改界面或函数需重新部署。常规每日采集无需重新部署网页。仅上传 `.output/pages` 和 Pages 函数，保持 `_routes.json` 中的固定路径，避免静态资源消耗函数请求。注意账户免费额度，未配置付费扩容。
+
+## 兼容旧域名
+
+`first-issue-radar` 和 `pulse-oss` 是两个独立 Pages 项目。在仓库根目录运行部署命令，确保 Wrangler 能同时找到 `functions/api/snapshot.js`。先验证新站的首页、任务深链接和数据接口，再更新旧站。
+
+```powershell
+wrangler pages deploy legacy-pages --project-name pulse-oss --branch main
+```
+
+[旧站规则](../legacy-pages/_redirects) 将普通网页以 HTTP 302 转到新站并保留路径与查询参数，便于回退。旧站的 [函数路由](../legacy-pages/_routes.json) 让 `https://pulse-oss.pages.dev/api/snapshot` 继续由同一个 Pages Function 直接返回 JSON，兼容拒绝跟随跳转的 v0.1.0 查看器。旧站不得部署到新站，否则会造成自跳转。切换后禁用客户端自动跟随，核对旧网页的 Location 及旧接口的 200 响应；如有异常，先恢复旧站上一版完整部署。
+
+浏览器按来源隔离 localStorage，因此旧域名保存的收藏、语言和主题不会自动同步到新域名。未上传这些数据。GitHub 仓库、`pulse-data` 分支与每日采集流程继续沿用。
 
 ## GitHub Release
 
