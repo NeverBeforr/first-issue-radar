@@ -33,14 +33,28 @@ try {
   await p.clock.install({ time: new Date(meta.generated_at) })
   await p.goto(url)
   await entries.first().waitFor()
+  assert.match(await p.title(), /^First Issue Radar/)
+  assert.equal(await p.locator('.brand').innerText(), 'First Issue Radar')
+  assert.equal(await p.locator('.tools a').getAttribute('href'), 'https://github.com/NeverBeforr/first-issue-radar')
   assert.equal(await entries.count(), expected.length)
   const checkWidth = async () => assert.equal(await p.evaluate(() =>
     document.documentElement.scrollWidth <= innerWidth), true)
   await checkWidth()
   await p.screenshot({ path: dir + '/desktop.png' })
   await p.getByRole('button', { name: '筛选说明' }).click()
+  assert.equal(await p.locator('dialog.help a').first().getAttribute('href'),
+    'https://github.com/NeverBeforr/first-issue-radar/issues/new')
   assert.ok((await p.locator('dialog.help').innerText()).includes('核查'))
   await p.keyboard.press('Escape')
+  await p.goto(url + '?lang=en&view=repos')
+  await p.locator('html[lang=en] .repo-card').first().waitFor()
+  assert.match(await p.title(), /First Issue Radar · Find a good first issue on GitHub/)
+  assert.equal(new URL(p.url()).searchParams.get('view'), 'repos')
+  assert.equal(new URL(p.url()).searchParams.has('lang'), false)
+  await p.locator('[data-locale]').click()
+  await p.goto(url)
+  await entries.first().waitFor()
+  assert.equal(await p.locator('html').getAttribute('lang'), 'zh-CN')
   const sample = expected.find(i => i.status === 'recommended'
     && Date.parse(meta.generated_at) - Date.parse(i.created_at) < 29*86400000) ?? expected[0]
   const targetRepo = repos.find(r => r.id === sample.repo_id)
