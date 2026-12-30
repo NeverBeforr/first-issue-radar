@@ -1,4 +1,4 @@
-name: Check Pulse
+name: Check First Issue Radar
 on:
   pull_request:
   workflow_dispatch:
@@ -27,7 +27,7 @@ jobs:
       - run: npm run typecheck
       - name: Use the published sample without credentials
         run: |
-          git fetch --depth=1 https://github.com/NeverBeforr/pulse.git refs/heads/pulse-data
+          git fetch --depth=1 https://github.com/NeverBeforr/first-issue-radar.git refs/heads/pulse-data
           git show FETCH_HEAD:snapshot.json > snapshot.json
           python scripts/snapshot.py restore snapshot.json
       - run: npm run generate
