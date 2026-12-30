@@ -87,6 +87,25 @@ _UNCERTAIN = re.compile(
 _PARTIAL = re.compile(r"\b(?:partially (?:fixed|addressed|implemented)|partial fix|part [1-9] of #)\b|部分(?:实现|修复)")
 
 
+_OFFER = re.compile(r"\bif (?:you|they|anyone)(?:\b|')|如果你|若你")
+
+
+def _assignment(text):
+    """A question or instruction in a different sentence cannot negate an assignment."""
+    targets = []
+    for sentence in re.split(r"(?<=[.!?。！？])\s*|\n", text):
+        match = _CONFIRM.search(sentence)
+        if not match or re.search(r"\bto (?:another|a different) (?:issue|task)\b", sentence):
+            continue
+        prefix = re.split("[,，;；]", sentence[:match.start()])[-1]
+        if _HESITATION.search(prefix) or re.search("[?？]", sentence) or _OFFER.search(sentence):
+            continue
+        # Preserve an ambiguous multi-person assignment until the scope is clear.
+        names = re.findall(r"(?<!\w)@([\w-]+)", sentence)
+        targets.append(names[0] if len(names) == 1 else None if not names else "?ambiguous")
+    return targets
+
+
 def replay(comments):
     confirmed, pending, active, history = {}, {}, set(), []
     stopped = uncertainty = released = None
@@ -99,7 +118,7 @@ def replay(comments):
         text, url = clean(c["body"]), c["html_url"]
         who = handle or f"?{idx}"
         owner = c["author_association"] in MAINTAINERS
-        mentions = re.findall(r"(?<!\w)@([\w-]+)", text)
+        assignment = _assignment(text) if owner else None
         release = _RELEASE.search(text)
         unquoted = _RELEASE.sub(" ", text)
         signal = next((name for name, pattern in (("withdraw", _WITHDRAW), ("progress", _PROGRESS),
@@ -110,25 +129,34 @@ def replay(comments):
         elif _UNCERTAIN.search(text) or _PARTIAL.search(text):
             uncertainty = ("partial" if _PARTIAL.search(text) else "resolution", url)
             signal = signal or uncertainty[0]
-        elif (owner and _CONFIRM.search(text) and not _HESITATION.search(text)
-              and not re.search(r"\bto (?:another|a different) (?:issue|task)\b", text)):
-            target = mentions[-1] if len(mentions) == 1 else previous if not mentions else None
-            if target is None:
-                target = f"?assigned{idx}"
-            confirmed[target] = url
-            pending.pop(target, None)
-            active.add(target)
+        elif assignment:
+            for name in assignment:
+                target = name or previous or f"?assigned{idx}"
+                confirmed[target] = url
+                pending.pop(target, None)
+                active.add(target)
             signal = "confirmed"
+        elif owner and _CONFIRM.search(text) and (re.search("[?？]", text) or _OFFER.search(text)) and not signal:
+            signal = "intent"
         elif not owner and _CONFIRM.search(text) and not signal:
             # A contributor may be reporting another person's assignment, not granting it.
             signal = "intent"
         elif release and not signal:
             if owner and not _HESITATION.search(text):
-                if mentions:
-                    for target in mentions:
-                        confirmed.pop(target, None)
-                        pending.pop(target, None)
-                        active.discard(target)
+                targets = re.findall(r"(?<!\w)@([\w-]+)", release.group())
+                if targets:
+                    # Other names may be thanked, still active or on a different task.
+                    target = targets[0]
+                    confirmed.pop(target, None)
+                    pending.pop(target, None)
+                    active.discard(target)
+                    if previous == target:
+                        previous = None
+                    if re.search(r"@[\w-]+ (?:is )?(?:still )?working on (?:it|this)\b", text):
+                        pending[who] = url
+                elif "@" in text:
+                    # Ambiguous address or scope. Do not discard a prior claim.
+                    pending[who] = url
                 else:
                     confirmed.clear()
                     pending.clear()

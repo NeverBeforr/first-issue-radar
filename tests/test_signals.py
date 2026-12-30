@@ -82,6 +82,23 @@ class SignalTests(unittest.TestCase):
             with self.subTest(msg=msg):
                 self.check("recommended", msg, events=[])
 
+    def test_assignment_scope_is_local_to_the_sentence_and_target(self):
+        for extra in ("Please don't change the interface.", "Any questions?", "No rush."):
+            self.check("taken", owner("I've assigned this to @actor-a. " + extra), events=["confirmed"])
+        self.check("confirm", owner("Is this assigned to @actor-a?"))
+        self.check("confirm", owner("It's yours if you'd like it."))
+        self.check("recommended", owner("I haven't assigned it to you."), events=[])
+        self.check("confirm", owner("I unassigned @actor-b, @actor-a is still working on it."))
+        self.check("taken", owner("Assigned to @actor-a. Assigned to @actor-b."),
+                   owner("I unassigned @actor-a.", 3))
+        self.check("taken", owner("Don't forget, I assigned this to @actor-a."))
+        first = owner("Assigned to @actor-a.")
+        self.check("taken", first, owner("I unassigned @actor-b, @actor-a is still working on it.", 3))
+        self.check("taken", first, owner("@actor-a thanks for helping, unassigned @actor-b.", 3))
+        self.check("recommended", first, owner("I unassigned @actor-a.", 3))
+        self.check("taken", first, owner("I assigned this to @actor-b.", 3),
+                   owner("I unassigned @actor-b. Thanks @actor-a.", 4))
+
     def test_withdrawal_is_specific_to_the_actor(self):
         history = [owner("It's yours @actor-a"), comment("/assign")]
         self.check("taken", *history, comment("Please unassign me", 3, "actor-b"),
