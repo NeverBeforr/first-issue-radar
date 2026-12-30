@@ -102,14 +102,22 @@ _MERGED = re.compile(r"\b(?:pr|pull request) #\d+ (?:got|was|has been|is) (?:alr
 
 def _reported_done(text):
     """A comment may report an unlinked fix. Ask for confirmation, never auto-close."""
+    text = re.sub(r'"[^"\n]*"|“[^”\n]*”|(?<!\w)\x27[^\x27\n]*\x27(?!\w)', " ", text)
     merged = closing = False
-    for sentence in re.split(r"(?<=[.!?。！？])\s*|\n", text):
-        if _HESITATION.search(sentence) or re.search(r"\b(?:if|once|when|until|before|unless|unrelated|another issue)\b", sentence):
+    # Markdown soft wraps do not start a new sentence (e.g. "Until\nthis is fixed").
+    for sentence in re.split(r"(?<=[.!?。！？])\s*", " ".join(text.split())):
+        if _HESITATION.search(sentence) or re.search(
+            r"\b(?:if|once|when|until|before|unless|unrelated|another issue|no need|no reason|avoid)\b|"
+            r"如果|假如|假设|若|一旦|是否|尚未|并非|还没|之前|以后|的话|了吗", sentence
+        ):
             continue
         if _DONE.search(sentence):
             return True
         merged |= bool(_MERGED.search(sentence))
-        closing |= bool(re.search(r"\b(?:worth closing|can close this|close this issue)\b", sentence))
+        closing |= bool(re.fullmatch(
+            r"(?:it (?:is |may be )?|might be )?worth closing(?: this(?: (?:one|issue))?)?"
+            r"|(?:we can |please )?close this(?: issue)?", sentence.strip(" .!")
+        ))
     return merged and closing
 
 
@@ -152,9 +160,6 @@ def replay(comments):
                        if pattern.search(unquoted)), None)
         if owner and _STOP.search(text):
             stopped, signal = url, "resolution"
-        elif _UNCERTAIN.search(text) or _PARTIAL.search(text) or _reported_done(text):
-            uncertainty = ("partial" if _PARTIAL.search(text) else "resolution", url)
-            signal = signal or uncertainty[0]
         elif assignment:
             for name in assignment:
                 target = name or previous or f"?assigned{idx}"
@@ -196,6 +201,11 @@ def replay(comments):
         elif not signal and _INQUIRY.search(text):
             signal = "inquiry"
 
+        # A report of completed work can coexist with a targeted release or
+        # assignment. Apply the actual assignment change, then preserve doubt.
+        if _UNCERTAIN.search(text) or _PARTIAL.search(text) or _reported_done(text):
+            uncertainty = ("partial" if _PARTIAL.search(text) else "resolution", url)
+            signal = signal or uncertainty[0]
         if signal in ("claim", "intent", "progress"):
             pending[who] = url
             active.add(who)

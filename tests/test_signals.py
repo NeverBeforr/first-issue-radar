@@ -91,6 +91,24 @@ class SignalTests(unittest.TestCase):
         self.check("taken", comment("This looks done."), issue={**ISSUE, "assignees": 1})
         self.check("taken", comment("This looks done."), prs=[recent("Closes #42")])
 
+    def test_report_does_not_override_assignment_or_mistake_conditions_for_facts(self):
+        for msg in ("This looks done. Assigned to @actor-a for verification.",
+                    "Assigned to @actor-a. This seems resolved.",
+                    "Assigned to @actor-a. This was already fixed."):
+            self.check("taken", owner(msg), events=["confirmed"])
+        for msg in ("如果这个功能已经实现，请补充文档。", "若这个问题已修复，请告诉我。",
+                    "Until\nthis is fixed, use the workaround.", "If\nthis looks done, ping us."):
+            self.check("recommended", comment(msg), events=[])
+        self.check("taken", owner("This looks done."), owner("Assigned to @actor-a.", 3))
+        self.check("taken", owner("Assigned to @actor-a."), owner("This looks done.", 3))
+        first = owner("Assigned to @actor-a.")
+        self.check("confirm", first, owner("This looks done. I unassigned @actor-a.", 3))
+        for msg in ("PR #51 was merged. Might be worth closing #99.",
+                    "PR #51 was merged. No need to close this issue.",
+                    'Please remove the sentence "this is done" from the docs.'):
+            self.check("recommended", comment(msg), events=[])
+        self.check("confirm", comment("This issue looks\nresolved."), events=["resolution"])
+
     def test_ignored_bot_code_and_quotes(self):
         for msg in (comment("I will take this", login="test[bot]"),
                     {**comment("/assign"), "user": {"type": "Bot"}},
