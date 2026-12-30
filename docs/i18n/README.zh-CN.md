@@ -1,20 +1,22 @@
 <div align="center">
 
-<a href="https://pulse-oss.pages.dev/?lang=zh"><img src="../assets/first-issue-radar.svg" width="100%" alt="First Issue Radar — Good first issues on GitHub"></a>
+<a href="https://first-issue-radar.pages.dev/?lang=zh"><img src="../assets/first-issue-radar.svg" width="100%" alt="First Issue Radar — Good first issues on GitHub"></a>
 
 <p><a href="../../README.md">English</a> &nbsp;·&nbsp; <strong>简体中文</strong> &nbsp;·&nbsp; <a href="README.ja.md">日本語</a></p>
 
 <p><strong>找到适合新人的 GitHub Issue，先看有没有人正在做。</strong></p>
 
 <p>
-  <a href="https://pulse-oss.pages.dev/?lang=zh"><img alt="Live site" src="https://img.shields.io/badge/Open_live_site-5146E5?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white"></a>
-  <a href="https://github.com/NeverBeforr/first-issue-radar/releases/tag/v0.1.0"><img alt="GitHub Release v0.1.0" src="https://img.shields.io/badge/Release-v0.1.0-1F2937?style=for-the-badge&amp;logo=github&amp;logoColor=white"></a>
+  <a href="https://first-issue-radar.pages.dev/?lang=zh"><img alt="Live site" src="https://img.shields.io/badge/Open_live_site-5146E5?style=for-the-badge&amp;logo=cloudflarepages&amp;logoColor=white"></a>
+  <a href="https://github.com/NeverBeforr/first-issue-radar/actions/workflows/web.yml"><img alt="CI on main" src="https://img.shields.io/github/actions/workflow/status/NeverBeforr/first-issue-radar/web.yml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=CI"></a>
+  <a href="https://github.com/NeverBeforr/first-issue-radar/actions/workflows/refresh.yml"><img alt="Data refresh on main" src="https://img.shields.io/github/actions/workflow/status/NeverBeforr/first-issue-radar/refresh.yml?branch=main&amp;style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Data%20refresh"></a>
+  <a href="https://github.com/NeverBeforr/first-issue-radar/releases/latest"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/NeverBeforr/first-issue-radar?style=for-the-badge&amp;logo=github&amp;logoColor=white&amp;label=Release&amp;sort=date&amp;display_name=tag"></a>
   <a href="../../LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/License-MIT-147968?style=for-the-badge"></a>
 </p>
 
 <p>
-  <a href="https://pulse-oss.pages.dev/?lang=zh&amp;state=recommended">推荐参与</a> &nbsp;·&nbsp;
-  <a href="https://pulse-oss.pages.dev/?lang=zh&amp;view=repos">探索仓库</a> &nbsp;·&nbsp;
+  <a href="https://first-issue-radar.pages.dev/?lang=zh&amp;state=recommended">推荐参与</a> &nbsp;·&nbsp;
+  <a href="https://first-issue-radar.pages.dev/?lang=zh&amp;view=repos">探索仓库</a> &nbsp;·&nbsp;
   <a href="https://github.com/NeverBeforr/first-issue-radar/issues/new">推荐新项目</a> &nbsp;·&nbsp;
   <a href="../../CONTRIBUTING.md">参与开发</a>
 </p>
@@ -23,7 +25,7 @@
 
 别人已经提交了修复，Issue 却还挂着 `good first issue` 标签。First Issue Radar 把负责人、认领讨论和关联 PR 放在原题旁边，方便你在搭环境之前先核对进展。
 
-[![任务列表与负责人、认领讨论及关联 PR 的核查依据](../assets/issues-zh.png)](https://pulse-oss.pages.dev/?lang=zh)
+[![任务列表与负责人、认领讨论及关联 PR 的核查依据](../assets/issues-zh.png)](https://first-issue-radar.pages.dev/?lang=zh)
 
 <details>
 <summary><strong>查看更多截图 · 深色仓库浏览与手机任务详情</strong></summary>
@@ -39,7 +41,7 @@
 
 ## 三步找到可以动手的任务
 
-1. **从熟悉的技能开始。** 试试 [Python](https://pulse-oss.pages.dev/?lang=zh&language=Python) 或 [TypeScript](https://pulse-oss.pages.dev/?lang=zh&language=TypeScript)，再按方向、任务类型、难度、发布时间和参与状态筛选。语言指仓库主语言，具体工作可能只是翻译、测试或配置。
+1. **从熟悉的技能开始。** 试试 [Python](https://first-issue-radar.pages.dev/?lang=zh&language=Python) 或 [TypeScript](https://first-issue-radar.pages.dev/?lang=zh&language=TypeScript)，再按方向、任务类型、难度、发布时间和参与状态筛选。语言指仓库主语言，具体工作可能只是翻译、测试或配置。
 2. **查看核查依据。** 点开任务，沿链接阅读认领评论和相关 PR。注意区分原文上次更新与系统最近核查的时间。
 3. **到 GitHub 确认。** 阅读项目的贡献指南和最新讨论，再按约定留言。你可以在当前浏览器收藏任务，或把筛选后的链接发给同伴。
 
@@ -58,7 +60,7 @@
 
 ## 本地运行
 
-[下载 v0.1.0 静态版 ZIP](https://github.com/NeverBeforr/first-issue-radar/releases/download/v0.1.0/first-issue-radar-v0.1.0-static.zip) · [SHA-256 校验文件](https://github.com/NeverBeforr/first-issue-radar/releases/download/v0.1.0/first-issue-radar-v0.1.0-static.zip.sha256)
+从[最新正式版](https://github.com/NeverBeforr/first-issue-radar/releases/latest)下载以 `-static.zip` 结尾的文件。可用同名的 `.zip.sha256` 文件核对下载内容。
 
 完整解压，在 `first-issue-radar` 目录中用 Python 3.12 或更高版本运行 `python start.py`，然后访问 [127.0.0.1:4185](http://127.0.0.1:4185/)。压缩包已包含构建好的界面，无需安装 Node.js、登录 GitHub 或配置密钥。读取最新任务需要联网。
 
@@ -92,7 +94,7 @@ npm run typecheck
 
 ## 数据从哪里来
 
-[仓库清单](../../config/source.json) → [采集公开任务](../../collector/) → [核查参与信号](../../collector/rules.py) → [校验快照](../../scripts/snapshot.py) → [Cloudflare Pages](https://pulse-oss.pages.dev/)
+[仓库清单](../../config/source.json) → [采集公开任务](../../collector/) → [核查参与信号](../../collector/rules.py) → [校验快照](../../scripts/snapshot.py) → [Cloudflare Pages](https://first-issue-radar.pages.dev/)
 
 - [采样范围与上限](../../config/README.md) · [数据与部署](../operations.md)
 - 如果发现状态错误，请[提交反馈](https://github.com/NeverBeforr/first-issue-radar/issues/new)，附原始 Issue 以及能改变判断的公开评论或 PR 链接。
