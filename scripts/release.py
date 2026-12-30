@@ -20,12 +20,15 @@ This local viewer requires internet access for current public issues. It uses
 the public Pages endpoint, then the GitHub data branch if necessary. No issue
 history, GitHub login, API key, Node.js or package installation is required.
 If neither source has a recent, valid batch, check your network and click Retry.
+Full scans are scheduled at 15 minutes past each hour. Recheck reads GitHub's
+public API directly from this browser. Anonymous requests may be rate-limited.
 For the hosted site, visit https://first-issue-radar.pages.dev/.
 
 完整解压后，在本目录用 Python 3.12 或更高版本运行 python start.py。
 浏览器打开 http://127.0.0.1:4185/，按 Ctrl+C 停止。端口被占用时可运行
 python start.py --port 4190，再访问 http://127.0.0.1:4190/。
 
+每小时第 15 分钟计划全量扫描。单条重新核查由浏览器直接读取 GitHub 公开接口，可能受到限流。
 查看最新任务需要联网，优先访问公开站点接口，必要时读取 GitHub 公开数据分支。
 无需登录、密钥或安装其他依赖。包内没有历史任务。若两个来源都无有效新批次，
 请检查网络和数据更新后重试。也可直接使用 https://first-issue-radar.pages.dev/。

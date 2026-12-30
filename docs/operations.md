@@ -18,7 +18,16 @@
 
 前端为 Nuxt 静态构建，访客无需 GitHub 或 Cloudflare 账号。Cloudflare Pages 将 `/api/v2/snapshot` 交给[新版函数](../functions/api/v2/snapshot.js)。[旧接口](../functions/api/snapshot.js) `/api/snapshot` 从同一批次中移除 `work_type`、`template_key`、`events` 以兼容旧查看器。两个接口均从固定的公开地址读取单个 JSON，不透传请求头、不处理访客输入。部署包排除历史 data 目录，其余请求直接读取静态文件。主站为 [first-issue-radar.pages.dev](https://first-issue-radar.pages.dev/)，本地预览直接使用三份静态文件。数据分支更新可能受上游和边缘缓存影响，核验时比较批次号。
 
-GitHub Actions [刷新流程](../.github/workflows/refresh.yml) 每天 UTC 00:00（北京时间 08:00）计划执行，也可手动触发。实际时间受 GitHub 调度和限流影响。采集使用平台内置的只读令牌。单独的写入任务只把校验后的快照提交到数据分支，不接收 PR 输入。工作流无需 Cloudflare 密钥，访客端无需 GitHub 密钥。GitHub 对长期无活动的公共仓库可能暂停定时任务。
+GitHub Actions [刷新流程](../.github/workflows/refresh.yml) 计划在每小时第 15 分钟执行全量扫描（UTC 的每小时 :15，北京时间同样为每小时 :15），也可手动触发。实际时间受 GitHub 调度和限流影响。采集使用平台内置的只读令牌。单独的写入任务只把校验后的快照提交到数据分支，不接收 PR 输入。工作流无需 Cloudflare 密钥，访客端无需 GitHub 密钥。GitHub 对长期无活动的公共仓库可能暂停定时任务。
+
+每次运行扫描整个仓库清单，仍按每次 500 条预算选择详情，并非逐条核查 GitHub 上所有候选。`daily_budget` 为兼容保留的配置名，每轮独立计数。工作流的串行锁适用于定时和手动运行。每次成功发布会在数据分支提交新快照，提交说明精确到 UTC 分钟。应观察令牌限流、失败仓库和数据分支体积。GitHub Actions 可能延迟或跳过计划任务，勿将 15 分当作已更新的保证。
+
+### 单条重新核查
+
+- 页面上的全量刷新时间为本批生成时间。任务的完整核查时间以 `checked_at` 为准，单次复查只显示另一个时间，不能延长 36 小时的推荐资格。已打开的可见页面在每小时计划时间后预留 5 分钟，再检查全站快照。等待新批次时最多每 15 分钟重试一次，初次加载后至少等 5 分钟。隐藏标签页不轮询。
+- 正式站点击「重新核查」时访问同源 [Pages Function](../functions/api/v2/recheck.js) `/api/v2/recheck?id=…`。只接受当前公开批次内的任务 ID，服务端生成固定的 GitHub API 请求。不会传递访客凭据，只返回公开状态、时间、脱敏依据及链接。按批次和 ID 缓存成功结果 30 秒。旧域名只保留旧版数据接口和页面重定向，不部署新按钮接口。
+- 预构建 ZIP 和本地预览按相同的[复查规则](../utils/recheck.ts)由浏览器匿名读取 GitHub REST API。核实公开 Issue、负责人、最多 100 条时间线事件及同仓最近更新的最多 100 个开放 PR，按明确编号或链接检查。它不替代完整采集的 GraphQL 关联查询及相似 PR 识别。时间线截断或信息冲突时需查看原文。
+- 开放任务通常需要 3 次 GitHub 请求。GitHub 对匿名访问按出口 IP 限流。网络故障或限流时不会增加成功时间。此前已核实的指派会保留，页面会提示失败或允许重试的时间。只有全量数据能新授予绿色推荐。复查不写 GitHub，也不改变别人的列表。
 
 维护者在有权限的开发机上运行以下命令。首次使用自己的仓库时，请同步修改函数内固定来源、工作流仓库名、界面外链和 CI 快照地址，先建立带有已核验 snapshot.json 的 pulse-data 分支。只在使用者自己的账户内授权和部署。
 
@@ -31,7 +40,7 @@ python scripts/pages.py
 wrangler pages deploy .output/pages --project-name first-issue-radar --branch main
 ```
 
-使用 Wrangler 4 和兼容的 Node 版本，在项目根目录部署，以便打包 functions 目录。每次更改界面或函数需重新部署。常规每日采集无需重新部署网页。仅上传 `.output/pages` 和 Pages 函数，保持 `_routes.json` 中的固定路径，避免静态资源消耗函数请求。注意账户免费额度，未配置付费扩容。
+使用 Wrangler 4 和兼容的 Node 版本，在项目根目录部署，以便打包 functions 目录。每次更改界面或函数需重新部署。常规小时采集无需重新部署网页。仅上传 `.output/pages` 和 Pages 函数，保持 `_routes.json` 中的固定路径，避免静态资源消耗函数请求。注意账户免费额度，未配置付费扩容。
 
 ## 兼容旧域名
 
@@ -43,7 +52,7 @@ wrangler pages deploy legacy-pages --project-name pulse-oss --branch main
 
 [旧站规则](../legacy-pages/_redirects) 将普通网页以 HTTP 302 转到新站并保留路径与查询参数，便于回退。旧站的 [函数路由](../legacy-pages/_routes.json) 让 `https://pulse-oss.pages.dev/api/snapshot` 继续由同一个 Pages Function 直接返回 JSON，兼容拒绝跟随跳转的 v0.1.0 查看器。旧站不得部署到新站，否则会造成自跳转。切换后禁用客户端自动跟随，核对旧网页的 Location 及旧接口的 200 响应；如有异常，先恢复旧站上一版完整部署。
 
-浏览器按来源隔离 localStorage，因此旧域名保存的收藏、语言和主题不会自动同步到新域名。未上传这些数据。GitHub 仓库、`pulse-data` 分支与每日采集流程继续沿用。
+浏览器按来源隔离 localStorage，因此旧域名保存的收藏、语言和主题不会自动同步到新域名。未上传这些数据。GitHub 仓库、`pulse-data` 分支与定时采集流程继续沿用。
 
 ## GitHub Release
 

@@ -35,7 +35,7 @@ class NoRedirect(HTTPRedirectHandler):
 def fetch_batch():
     """Request one current public batch without forwarding browser input."""
     opener = build_opener(NoRedirect())
-    opener.addheaders = [("User-Agent", "First-Issue-Radar/0.2.0"), ("Accept", "application/json")]
+    opener.addheaders = [("User-Agent", "First-Issue-Radar/0.2.1"), ("Accept", "application/json")]
     for url in SOURCES:
         try:
             with opener.open(url, timeout=8) as response:
