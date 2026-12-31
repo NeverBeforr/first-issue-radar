@@ -5,7 +5,7 @@ import {
   FolderGit2, Github, Info, Link2, Moon, RefreshCw, Search, SearchX, SlidersHorizontal, Sun, X
 } from 'lucide-vue-next'
 import {
-  applyFilters, defaults, dimensions, filterIssues, isPractice, issueName, labels, loadSnapshot, parseRoute, readSaved, workLabel,
+  applyFilters, snapshotDelayed, defaults, dimensions, filterIssues, isPractice, issueName, labels, loadSnapshot, parseRoute, readSaved, workLabel,
   shareable, sortIssues, states, visibleIssue, type Row, type Route, type Saved, type Repository
 } from './utils/issues'
 import { carryChecks, recheckViewer, type Recheck } from './utils/recheck'
@@ -86,6 +86,7 @@ const selected = computed(() => {
   return matches.length === 1 ? matches[0] : undefined
 })
 const current = computed(() => route.value.issue ? selected.value : shown.value[0])
+const delayed = computed(() => snapshot.value && snapshotDelayed(snapshot.value.meta.generated_at, now.value))
 const outdated = computed(() => entries.value.filter(i => i.stale).length)
 const hasRecommendation = computed(() => entries.value.some(i => i.status === 'recommended'))
 const chips = computed(() => {
@@ -361,9 +362,14 @@ onUnmounted(() => {
       <button class="secondary" @click="refresh"><RefreshCw :size="16"/>{{ t('重新加载','Reload') }}</button>
     </div>
     <template v-else>
-      <div v-if="outdated || !hasRecommendation || snapshot.meta.failed_repos" class="alertbar" role="status">
+      <div v-if="delayed || outdated || !hasRecommendation || snapshot.meta.failed_repos" class="alertbar" role="status">
         <Info :size="16"/>
         <span>
+          <span v-if="delayed" data-snapshot-delayed>
+            <strong>{{ t('全量刷新延迟','Snapshot delayed') }}</strong> ·
+            {{ t('已超过 90 分钟未更新。开始前请在任务详情中重新核查。','No update for over 90 minutes. Recheck the issue before starting.') }}
+            <a :href="repositoryUrl + '/actions/workflows/refresh.yml'" target="_blank" rel="noopener noreferrer" class="underline">{{ t('刷新记录','Refresh history') }} ↗</a>
+          </span>
           <template v-if="snapshot.meta.failed_repos">{{ t(snapshot.meta.failed_repos + ' 个仓库未能更新。','Refresh failed for ' + snapshot.meta.failed_repos + (snapshot.meta.failed_repos === 1 ? ' repository. ' : ' repositories. ')) }}</template>
           <template v-if="outdated">{{ t(outdated + ' 条任务缺少有效核查，已排除在推荐之外。','We excluded ' + outdated + (outdated === 1 ? ' issue' : ' issues') + ' without fresh checks from recommendations.') }}</template>
           <template v-else-if="!hasRecommendation">{{ t('暂时没有推荐任务。可以先查看待确认项和最新讨论。','No recommendations yet. Check tentative tasks and recent replies.') }}</template>
@@ -388,7 +394,7 @@ onUnmounted(() => {
           <button class="secondary share" data-share @click="share"><Link2 :size="16"/>{{ t('分享','Share') }}</button>
           <span class="updated snapshot-time"><Clock3 :size="16" aria-hidden="true"/><span>
             <time data-snapshot-time :datetime="snapshot.meta.generated_at">{{ t('全量刷新于 ','Snapshot · ') }}{{ absolute(snapshot.meta.generated_at) }}</time>
-            <small>{{ t('计划每小时第 15 分钟更新','Scheduled at 15 minutes past each hour') }}</small>
+            <small>{{ t('每小时第 15 分钟启动采集','Scan scheduled at 15 past each hour') }}</small>
           </span></span>
         </section>
         <p v-if="shareMessage" class="share-note" role="status">{{ shareMessage }}</p>

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyFilters, eventLabels, issueGroups, mentionedFile, isPractice, workLabel, workLabels, visibleIssue,
+  snapshotDelayed, applyFilters, eventLabels, issueGroups, mentionedFile, isPractice, workLabel, workLabels, visibleIssue,
   filterIssues, sortIssues, defaults, validateSnapshot, parseRoute, shareable, issueName, readSaved
 } from '../utils/issues.ts'
 import { translate } from '../utils/locale.ts'
@@ -192,4 +192,10 @@ test('S10 快照验证工作类型和限量的 GitHub 事件，双语文案覆�
   assert.match(translate('仓库尚待分诊或设计确认，请先询问维护者'), /Triage/)
   assert.match(translate('任务说明不足，请先确认具体改动和验收方式'), /acceptance criteria/)
   assert.match(translate('需要特定设备或前置改动，请先核实开发条件'), /hardware/)
+})
+
+test('90-minute batch warning does not revoke a fresh recommendation', () => {
+  assert.equal(snapshotDelayed(stamp, baseTime + 90*60000), false)
+  assert.equal(snapshotDelayed(stamp, baseTime + 90*60000 + 1), true)
+  assert.equal(visibleIssue(issue, baseTime + 91*60000, 36, repo).status,'recommended')
 })

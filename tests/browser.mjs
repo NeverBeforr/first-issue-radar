@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert'
 import { mkdirSync, readFileSync } from 'node:fs'
 
 const url = 'http://127.0.0.1:4184/'
-const dir = '.local/hourly-v021'
+const dir = '.local/scheduler-v022'
 mkdirSync(dir, { recursive: true })
 const data = file => JSON.parse(readFileSync('.output/public/data/' + file + '.json', 'utf8'))
 const { items } = data('issues')
@@ -220,7 +220,17 @@ try {
   await stale.clock.install({ time: new Date(meta.generated_at) })
   await stale.goto(url)
   await stale.locator('.entry').first().waitFor()
-  await stale.clock.fastForward((meta.ttl_hours * 3600 + 2) * 1000)
+  assert.equal(await stale.locator('[data-snapshot-delayed]').count(), 0)
+  await stale.clock.fastForward(92*60*1000)
+  const warning = stale.locator('[data-snapshot-delayed]')
+  await warning.waitFor()
+  assert.match(await warning.innerText(), /90 分钟/)
+  assert.equal(await warning.locator('a').getAttribute('href'), 'https://github.com/NeverBeforr/first-issue-radar/actions/workflows/refresh.yml')
+  await stale.setViewportSize({width:390, height:844})
+  assert.equal(await stale.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await stale.screenshot({path:dir+'/delayed-mobile.png'})
+  await stale.setViewportSize({width:1440, height:1080})
+  await stale.clock.fastForward((meta.ttl_hours * 3600 + 2 - 92*60) * 1000)
   await stale.locator('.alertbar').waitFor()
   assert.equal(await stale.locator('.entry .recommended').count(), 0)
   assert.equal(await stale.locator('.tabs small').nth(1).innerText(), '0')
@@ -251,14 +261,18 @@ try {
   await polling.goto(url + '?practice=1&lang=en')
   const refreshStamp = polling.locator('[data-snapshot-time]')
   await refreshStamp.waitFor()
-  const newer = new Date(Date.parse(meta.generated_at) + 65*60000).toISOString()
+  await polling.clock.fastForward(92*60000)
+  await polling.locator('[data-snapshot-delayed]').waitFor()
+  assert.match(await polling.locator('[data-snapshot-delayed]').innerText(), /Snapshot delayed/)
+  const newer = new Date(Date.parse(meta.generated_at) + 95*60000).toISOString()
   for (const key of ['metadata','repositories','issues']) {
     const batch = { ...data(key), batch_id:'more-recent' }
     if (key === 'metadata') batch.generated_at = newer
     await polling.route('**/data/' + key + '.json', route => route.fulfill({json:batch}))
   }
-  await polling.clock.fastForward(85*60000)
+  await polling.clock.fastForward(45*60000)
   await polling.locator('[data-snapshot-time][datetime="'+newer+'"]').waitFor()
+  assert.equal(await polling.locator('[data-snapshot-delayed]').count(),0)
   assert.equal(await polling.locator('[data-practice]').getAttribute('aria-checked'),'true')
   assert.equal(await polling.locator('html').getAttribute('lang'),'en')
   await polling.close()

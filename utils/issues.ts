@@ -115,6 +115,11 @@ export async function loadSnapshot() {
   return validateSnapshot(meta, repos, issues)
 }
 
+// Batch freshness and the expiration of an individual recommendation are separate.
+export function snapshotDelayed(generatedAt: string, now: number) {
+  return now - Date.parse(generatedAt) > 90 * 60_000
+}
+
 export function visibleIssue(item: Issue, now: number, ttlHours: number, repo?: Repository) {
   const time = Date.parse(item.checked_at || '')
   const expired = !Number.isFinite(time) || time > now + 60000 || now - time > ttlHours * 3600000
