@@ -2,13 +2,12 @@ name: Refresh public snapshot
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: '15 * * * *'
+  # Scheduled by the separate Cloudflare Worker. Manual runs use the same gate.
 
 permissions:
   contents: read
 concurrency:
-  # Keep the same lock for manual runs and any older refresh still in progress.
+  # Serialize through publication so a second job sees the first job's snapshot.
   group: daily-data
   cancel-in-progress: false
 
@@ -17,6 +16,8 @@ jobs:
     if: github.repository == 'NeverBeforr/first-issue-radar' && github.ref == 'refs/heads/main' && !github.event.repository.private
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      collect: ${{ steps.window.outputs.collect }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,13 +30,19 @@ jobs:
           git fetch --depth=1 "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/pulse-data
           git show FETCH_HEAD:snapshot.json > previous.json
           python scripts/snapshot.py restore previous.json
+      - name: Check the last successful snapshot before spending API quota
+        id: window
+        run: python scripts/refresh_gate.py
       - name: Refresh from public repositories
+        if: steps.window.outputs.collect == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python -m collector
       - name: Check coverage and public fields
+        if: steps.window.outputs.collect == 'true'
         run: python scripts/snapshot.py pack snapshot.json
       - uses: actions/upload-artifact@v4
+        if: steps.window.outputs.collect == 'true'
         with:
           name: checked-snapshot
           path: snapshot.json
@@ -44,6 +51,7 @@ jobs:
 
   publish:
     needs: collect
+    if: needs.collect.outputs.collect == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
