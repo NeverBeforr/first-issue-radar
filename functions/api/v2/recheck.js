@@ -7,7 +7,7 @@ const error = status => Response.json({ state: 'error' }, { status, headers: { '
 // select only a stable issue ID from the current public batch.
 async function github(url, { signal }) {
   return fetch(url, {
-    headers: { 'User-Agent': 'First-Issue-Radar/0.2.1', Accept: 'application/vnd.github+json' },
+    headers: { 'User-Agent': 'First-Issue-Radar/0.2.2', Accept: 'application/vnd.github+json' },
     redirect: 'manual', signal, cf: { cacheTtl: 0 }
   })
 }

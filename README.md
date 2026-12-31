@@ -59,7 +59,7 @@ No sign-in or API key is needed to browse. The web app supports English and Simp
 | 🔵 In progress | An assignee, a confirmed claim or an active PR addressing the issue | Check whether help is welcome |
 | ⚪ Not recommended | Closed, locked or otherwise unsuitable | Hidden from the default candidate list |
 
-**A green badge is a lead, not a reservation.** Checks cover a sample of public issues and comments. A request for help alone does not establish difficulty. Recommendations expire after 36 hours. The [hourly refresh](https://github.com/NeverBeforr/first-issue-radar/actions/workflows/refresh.yml) is scheduled for 15 minutes past each hour and may run late. Screenshots show one batch.
+**A green badge is a lead, not a reservation.** Checks cover a sample of public issues and comments. A request for help alone does not establish difficulty. Recommendations expire after 36 hours. The [Cloudflare scheduler](scheduler/) requests a [GitHub Actions refresh](https://github.com/NeverBeforr/first-issue-radar/actions/workflows/refresh.yml) at 15 minutes past each hour. At 25 past it checks for a missing run. At 35 past it compares the published batch with the website. Scans may run late. A warning appears after 90 minutes without a new snapshot. Screenshots show one batch.
 
 **Recheck an issue.** The timestamp at the top of the page is for the whole batch. Each issue has its own check time. Select **Recheck** to check the public issue, discussion and pull requests again. The hosted site uses Cloudflare Pages. The local viewer contacts GitHub directly. Checks are anonymous, subject to rate limits and may reuse a result for 30 seconds. They only affect the current page. A new recommendation requires the full collector.
 
